@@ -453,4 +453,66 @@ RSpec.describe Growthbook::FeatureRepository do
       end
     end
   end
+
+  describe 'request headers' do
+    let(:endpoint) { 'https://cdn.growthbook.io/api/features/sdk-headers' }
+    let(:json_response) { '{ "status": 200, "features": { "flag": { "defaultValue": true } } }' }
+
+    it 'defaults to no extra headers' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil)
+
+      expect(repo.request_headers).to eq({})
+    end
+
+    it 'sends the configured headers with the request' do
+      stub = stub_request(:get, endpoint)
+               .with(headers: { 'Authorization' => 'Bearer token', 'X-Tenant' => 'acme' })
+               .to_return(status: 200, body: json_response)
+
+      described_class.new(
+        endpoint: endpoint,
+        decryption_key: nil,
+        request_headers: { 'Authorization' => 'Bearer token', 'X-Tenant' => 'acme' }
+      ).fetch
+
+      expect(stub).to have_been_requested
+    end
+
+    it 'still parses the payload when headers are configured' do
+      stub_request(:get, endpoint).to_return(status: 200, body: json_response)
+
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'Authorization' => 'Bearer token' })
+
+      expect(repo.fetch).to eq('flag' => { 'defaultValue' => true })
+    end
+
+    it 'stringifies names and values' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X-Tenant': 42 })
+
+      expect(repo.request_headers).to eq('X-Tenant' => '42')
+    end
+
+    it 'treats nil as no headers' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: nil)
+
+      expect(repo.request_headers).to eq({})
+    end
+
+    described_class::RESERVED_HEADERS.each do |reserved|
+      it "rejects the SDK-managed #{reserved} header" do
+        expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { reserved => 'x' }) }
+          .to raise_error(ArgumentError, /managed by the SDK/)
+      end
+    end
+
+    it 'rejects a reserved header whatever its casing' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'CACHE-Control' => 'no-store' }) }
+        .to raise_error(ArgumentError, /managed by the SDK/)
+    end
+
+    it 'rejects a blank header name' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { '  ' => 'x' }) }
+        .to raise_error(ArgumentError, /cannot be blank/)
+    end
+  end
 end

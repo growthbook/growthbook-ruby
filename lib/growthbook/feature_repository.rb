@@ -18,16 +18,29 @@ module Growthbook
     # Parsed saved groups JSON (used by the $inGroup/$notInGroup operators)
     attr_reader :saved_groups_json
 
-    def initialize(endpoint:, decryption_key:)
+    # [Hash[String, String]] Extra headers sent with every request
+    attr_reader :request_headers
+
+    # Headers the SDK sets for itself. Letting a caller override them would break request
+    # semantics rather than configure them, so they are refused up front instead of silently
+    # winning or losing against the SDK's own value.
+    RESERVED_HEADERS = %w[user-agent if-none-match cache-control].freeze
+
+    # @param endpoint [String] The SDK endpoint
+    # @param decryption_key [String, nil] Optional key for decrypting an encrypted payload
+    # @param request_headers [Hash, nil] Extra headers to send, e.g. for a gateway in front of
+    #   GrowthBook that expects an authentication header
+    def initialize(endpoint:, decryption_key:, request_headers: nil)
       @endpoint = endpoint
       @decryption_key = decryption_key
       @features_json = {}
       @saved_groups_json = {}
+      @request_headers = validated_request_headers(request_headers)
     end
 
     def fetch
       uri = URI(endpoint)
-      res = Net::HTTP.get_response(uri)
+      res = get_response(uri)
 
       @response = res.is_a?(Net::HTTPSuccess) ? res.body : nil
 
@@ -54,6 +67,30 @@ module Growthbook
     private
 
     attr_reader :response
+
+    def get_response(uri)
+      request = Net::HTTP::Get.new(uri.request_uri)
+      request_headers.each { |name, value| request[name] = value }
+
+      # hostname, not host: an IPv6 literal comes back from host wrapped in brackets, which
+      # Net::HTTP cannot connect to
+      http = Net::HTTP.new(uri.hostname, uri.port)
+      http.use_ssl = uri.scheme == 'https'
+
+      http.request(request)
+    end
+
+    def validated_request_headers(headers)
+      return {} if headers.nil?
+
+      headers.each_with_object({}) do |(name, value), validated|
+        name = name.to_s
+        raise ArgumentError, 'request header names cannot be blank' if name.strip.empty?
+        raise ArgumentError, "#{name} is managed by the SDK and cannot be set as a request header" if RESERVED_HEADERS.include?(name.downcase)
+
+        validated[name] = value.to_s
+      end
+    end
 
     def use_decryption?
       !decryption_key.nil?
