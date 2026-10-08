@@ -26,6 +26,10 @@ module Growthbook
     # winning or losing against the SDK's own value.
     RESERVED_HEADERS = %w[user-agent if-none-match cache-control].freeze
 
+    # The HTTP token grammar (RFC 7230). Net::HTTP checks values for CR/LF but not names, so
+    # without this a name built from untrusted input can split the request.
+    HEADER_NAME = /\A[!\#$%&'*+\-.^_`|~0-9A-Za-z]+\z/.freeze
+
     # @param endpoint [String] The SDK endpoint
     # @param decryption_key [String, nil] Optional key for decrypting an encrypted payload
     # @param request_headers [Hash, nil] Extra headers to send, e.g. for a gateway in front of
@@ -84,12 +88,33 @@ module Growthbook
       return {} if headers.nil?
 
       headers.each_with_object({}) do |(name, value), validated|
-        name = name.to_s
-        raise ArgumentError, 'request header names cannot be blank' if name.strip.empty?
+        name = validated_header_name(name)
         raise ArgumentError, "#{name} is managed by the SDK and cannot be set as a request header" if RESERVED_HEADERS.include?(name.downcase)
 
-        validated[name] = value.to_s
+        validated[name] = validated_header_value(name, value)
       end
+    end
+
+    # Stored stripped, because a name is checked after trimming and a stray space is an easy YAML
+    # or ENV artefact - sent as-is it becomes an obs-fold continuation of the previous header and
+    # strict gateways answer 400
+    def validated_header_name(name)
+      name = name.to_s.strip
+      raise ArgumentError, 'request header names cannot be blank' if name.empty?
+      raise ArgumentError, "#{name.inspect} is not a valid header name" unless HEADER_NAME.match?(name)
+
+      name
+    end
+
+    # Refused here rather than left to Net::HTTP, which raises from inside fetch where the rescue
+    # turns it into a nil indistinguishable from a network failure
+    def validated_header_value(name, value)
+      raise ArgumentError, "the #{name} request header has no value" if value.nil?
+
+      value = value.to_s
+      raise ArgumentError, "the #{name} request header value cannot contain CR or LF (a trailing newline is the usual cause)" if value.match?(/[\r\n]/)
+
+      value
     end
 
     def use_decryption?

@@ -2,6 +2,7 @@ module Growthbook
   # Optional class for fetching features from the GrowthBook API
   class FeatureRepository
     RESERVED_HEADERS: Array[String]
+    HEADER_NAME: Regexp
 
     def initialize: (endpoint: String, decryption_key: String?, ?request_headers: Hash[untyped, untyped]?) -> void
 
@@ -22,6 +23,10 @@ module Growthbook
     def get_response: (untyped uri) -> untyped
 
     def validated_request_headers: (Hash[untyped, untyped]? headers) -> Hash[String, String]
+
+    def validated_header_name: (untyped name) -> String
+
+    def validated_header_value: (String name, untyped value) -> String
 
     def parsed_plain_text_response: () -> (nil | Hash[String, untyped])
 

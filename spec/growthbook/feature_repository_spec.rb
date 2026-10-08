@@ -510,6 +510,32 @@ RSpec.describe Growthbook::FeatureRepository do
         .to raise_error(ArgumentError, /managed by the SDK/)
     end
 
+    it 'rejects a header name containing CR or LF' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { "X-Evil: injected\r\nX-Smuggled" => 'yes' }) }
+        .to raise_error(ArgumentError, /not a valid header name/)
+    end
+
+    it 'rejects a header name outside the HTTP token grammar' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X,Comma' => '1' }) }
+        .to raise_error(ArgumentError, /not a valid header name/)
+    end
+
+    it 'stores a padded header name stripped' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { ' X-Tenant ' => 'acme' })
+
+      expect(repo.request_headers.keys).to eq(['X-Tenant'])
+    end
+
+    it 'rejects a value containing CR or LF' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X-Token' => "secret\n" }) }
+        .to raise_error(ArgumentError, /cannot contain CR or LF/)
+    end
+
+    it 'rejects a nil value rather than sending an empty header' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X-Token' => nil }) }
+        .to raise_error(ArgumentError, /has no value/)
+    end
+
     it 'rejects a blank header name' do
       expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { '  ' => 'x' }) }
         .to raise_error(ArgumentError, /cannot be blank/)
