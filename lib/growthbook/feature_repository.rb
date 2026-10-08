@@ -21,10 +21,14 @@ module Growthbook
     # [Hash[String, String]] Extra headers sent with every request
     attr_reader :request_headers
 
-    # Headers the SDK sets for itself. Letting a caller override them would break request
-    # semantics rather than configure them, so they are refused up front instead of silently
-    # winning or losing against the SDK's own value.
-    RESERVED_HEADERS = %w[user-agent if-none-match cache-control].freeze
+    # Overriding this breaks the response rather than configuring the request: Net::HTTP asks for
+    # gzip and decodes it for us, and a value set here turns that decoding off, so the body
+    # arrives encoded, JSON.parse fails, and fetch returns nil with nothing to go on.
+    #
+    # Nothing else is reserved. Headers this SDK does not set - Cache-Control and If-None-Match
+    # among them, since there is no ETag or caching layer here - are the caller's to send, and a
+    # gateway that mandates one should not fail at construction.
+    RESERVED_HEADERS = %w[accept-encoding].freeze
 
     # The HTTP token grammar (RFC 7230). Net::HTTP checks values for CR/LF but not names, so
     # without this a name built from untrusted input can split the request.

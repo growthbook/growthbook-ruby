@@ -21,7 +21,7 @@ See the [official documentation](https://docs.growthbook.io/lib/ruby).
 
 ## Custom request headers
 
-`FeatureRepository` sends no headers of its own, so a deployment that puts GrowthBook behind an authenticated gateway or proxy had no way to get past it. Pass `request_headers` to add whatever the gateway expects to every features request:
+`FeatureRepository` had no way to send a header, so a deployment that puts GrowthBook behind an authenticated gateway or proxy could not get past it. Pass `request_headers` to add whatever the gateway expects to every features request:
 
 ```ruby
 repository = Growthbook::FeatureRepository.new(
@@ -34,7 +34,9 @@ repository = Growthbook::FeatureRepository.new(
 )
 ```
 
-Header names and values are stringified. `User-Agent`, `If-None-Match` and `Cache-Control` are managed by the SDK and raise an `ArgumentError` at construction if passed — overriding them would change request semantics rather than configure them. The check is case-insensitive, and the list is available as `Growthbook::FeatureRepository::RESERVED_HEADERS`.
+Everything is checked at construction, so a bad header fails where you set it rather than turning into an unexplained `nil` from `fetch` later. Names must be valid HTTP tokens and are stored stripped; values must not contain CR or LF, and `nil` is refused rather than sent as an empty header.
 
-Keep secrets out of the source: read them from the environment or your secrets manager, as above. The SDK never logs header values.
+`Accept-Encoding` is the one header you cannot set: `Net::HTTP` requests gzip and decodes the response for us, and overriding it silently turns that decoding off. It raises an `ArgumentError`, case-insensitively, and is listed in `Growthbook::FeatureRepository::RESERVED_HEADERS`. Anything else is yours to send, including `Cache-Control` and `User-Agent`.
+
+Keep secrets out of the source: read them from the environment or your secrets manager, as above.
 

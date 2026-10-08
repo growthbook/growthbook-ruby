@@ -506,8 +506,20 @@ RSpec.describe Growthbook::FeatureRepository do
     end
 
     it 'rejects a reserved header whatever its casing' do
-      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'CACHE-Control' => 'no-store' }) }
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'ACCEPT-Encoding' => 'br' }) }
         .to raise_error(ArgumentError, /managed by the SDK/)
+    end
+
+    it 'allows a header the SDK does not set' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'Cache-Control' => 'no-cache' })
+
+      expect(repo.request_headers).to eq('Cache-Control' => 'no-cache')
+    end
+
+    it 'allows overriding the user agent' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'User-Agent' => 'acme/1.0' })
+
+      expect(repo.request_headers).to eq('User-Agent' => 'acme/1.0')
     end
 
     it 'rejects a header name containing CR or LF' do
