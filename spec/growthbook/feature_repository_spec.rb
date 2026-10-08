@@ -522,6 +522,12 @@ RSpec.describe Growthbook::FeatureRepository do
       expect(repo.request_headers).to eq('User-Agent' => 'acme/1.0')
     end
 
+    it 'cannot be mutated past the checks after construction' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X-A' => '1' })
+
+      expect { repo.request_headers['Accept-Encoding'] = 'br' }.to raise_error(FrozenError)
+    end
+
     it 'rejects a header name containing CR or LF' do
       expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { "X-Evil: injected\r\nX-Smuggled" => 'yes' }) }
         .to raise_error(ArgumentError, /not a valid header name/)

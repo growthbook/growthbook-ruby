@@ -96,7 +96,7 @@ module Growthbook
         raise ArgumentError, "#{name} is managed by the SDK and cannot be set as a request header" if RESERVED_HEADERS.include?(name.downcase)
 
         validated[name] = validated_header_value(name, value)
-      end
+      end.freeze
     end
 
     # Stored stripped, because a name is checked after trimming and a stray space is an easy YAML
