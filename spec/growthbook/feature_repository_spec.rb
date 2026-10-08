@@ -528,6 +528,13 @@ RSpec.describe Growthbook::FeatureRepository do
       expect { repo.request_headers['Accept-Encoding'] = 'br' }.to raise_error(FrozenError)
     end
 
+    it 'keeps header values out of inspect' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'Authorization' => 'Bearer SUPERSECRET' })
+
+      expect(repo.inspect).to include('Authorization=[REDACTED]')
+      expect(repo.inspect).not_to include('SUPERSECRET')
+    end
+
     it 'rejects a header name containing CR or LF' do
       expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { "X-Evil: injected\r\nX-Smuggled" => 'yes' }) }
         .to raise_error(ArgumentError, /not a valid header name/)

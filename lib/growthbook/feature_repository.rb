@@ -46,6 +46,15 @@ module Growthbook
       @request_headers = validated_request_headers(request_headers)
     end
 
+    # Header values are redacted: they are usually gateway credentials, and the default inspect
+    # puts them wherever an object gets dumped - logger.debug(repo), an exception reporter that
+    # serialises ivars, a console session.
+    def inspect
+      redacted = request_headers.keys.map { |name| "#{name}=[REDACTED]" }.join(', ')
+
+      "#<#{self.class.name} endpoint=#{endpoint.inspect} request_headers={#{redacted}}>"
+    end
+
     def fetch
       uri = URI(endpoint)
       res = get_response(uri)

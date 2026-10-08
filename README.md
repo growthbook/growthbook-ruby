@@ -38,5 +38,5 @@ Everything is checked at construction, so a bad header fails where you set it ra
 
 `Accept-Encoding` is the one header you cannot set: `Net::HTTP` requests gzip and decodes the response for us, and overriding it silently turns that decoding off. It raises an `ArgumentError`, case-insensitively, and is listed in `Growthbook::FeatureRepository::RESERVED_HEADERS`. Anything else is yours to send, including `Cache-Control` and `User-Agent`.
 
-Keep secrets out of the source: read them from the environment or your secrets manager, as above.
+Keep secrets out of the source: read them from the environment or your secrets manager, as above. `#inspect` redacts header values, so dumping the repository - `logger.debug(repo)`, a console session, an exception reporter that serialises instance variables - does not write the credential into log aggregation.
 

@@ -12,6 +12,8 @@ module Growthbook
     attr_reader saved_groups_json: Hash[String, untyped]
     attr_reader request_headers: Hash[String, String]
 
+    def inspect: () -> String
+
     def fetch: () -> (nil | Hash[String, untyped])
 
     def fetch!: () -> (nil | Hash[String, untyped])
