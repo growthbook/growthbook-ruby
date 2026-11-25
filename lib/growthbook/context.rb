@@ -99,7 +99,7 @@ module Growthbook
 
       symbolized_options = options.transform_keys(&:to_sym)
 
-      symbolized_options.each do |key, value|
+      symbolized_options.each do |key, value| # rubocop:disable Metrics/BlockLength
         case key
         when :enabled
           @enabled = value
