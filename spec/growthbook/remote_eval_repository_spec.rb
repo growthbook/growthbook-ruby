@@ -319,6 +319,46 @@ RSpec.describe Growthbook::RemoteEvalRepository do
       expect(a_request(:post, endpoint)).to have_been_made.twice
     end
 
+    context 'with force' do
+      it 'refetches even when the cached response is fresh' do
+        stub = stub_request(:post, endpoint).to_return(status: 200, body: response_body)
+
+        repository.fetch(attributes: { 'id' => '1' })
+        repository.fetch(attributes: { 'id' => '1' }, force: true)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it 'overwrites the cached response' do
+        updated_features = { 'banner_text' => { 'defaultValue' => 'Hola' } }
+        updated_body = JSON.generate('features' => updated_features)
+        stub_request(:post, endpoint).to_return({ status: 200, body: response_body }, { status: 200, body: updated_body })
+
+        repository.fetch(attributes: { 'id' => '1' })
+        repository.fetch(attributes: { 'id' => '1' }, force: true)
+
+        expect(repository.fetch(attributes: { 'id' => '1' })['features']).to eq(updated_features)
+        expect(a_request(:post, endpoint)).to have_been_made.twice
+      end
+
+      it 'falls back to the cached response when the request fails' do
+        stub_request(:post, endpoint).to_return({ status: 200, body: response_body }, { status: 500 })
+
+        repository.fetch(attributes: { 'id' => '1' })
+
+        expect(repository.fetch(attributes: { 'id' => '1' }, force: true)['features']).to eq(features)
+      end
+
+      it 'is passed through by fetch!' do
+        stub = stub_request(:post, endpoint).to_return(status: 200, body: response_body)
+
+        repository.fetch!(attributes: { 'id' => '1' })
+        repository.fetch!(attributes: { 'id' => '1' }, force: true)
+
+        expect(stub).to have_been_requested.twice
+      end
+    end
+
     context 'with cache_key_attributes' do
       subject(:repository) do
         described_class.new(

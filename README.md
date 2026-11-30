@@ -71,6 +71,12 @@ Feature changes made on the server while the context stays the same are picked u
 gb.refresh_for_remote_eval
 ```
 
+To pick them up before the TTL expires — for example from a webhook that fires on feature changes — pass `force: true`. It always sends a request and overwrites the cached response; if the request fails, the cached response is still used:
+
+```ruby
+gb.refresh_for_remote_eval(force: true)
+```
+
 If the proxy is unreachable, a stale cached response is used when there is one — it is keyed by the evaluation context, so it belongs to the right user. Otherwise `refresh_for_remote_eval` returns `false`, and what happens to the current features depends on whether the context moved: they are kept when it did not, and discarded when it did, so evaluation falls back to defaults rather than reporting the previous user's values under the new identity. Features the application supplied itself are never discarded.
 
 ### Caching

@@ -33,14 +33,16 @@ module Growthbook
       ?attributes: Hash[String | Symbol, untyped],
       ?forced_variations: Hash[String | Symbol, untyped],
       ?forced_features: Hash[String | Symbol, untyped],
-      ?url: String?
+      ?url: String?,
+      ?force: bool
     ) -> Hash[String, untyped]?
 
     def fetch!: (
       ?attributes: Hash[String | Symbol, untyped],
       ?forced_variations: Hash[String | Symbol, untyped],
       ?forced_features: Hash[String | Symbol, untyped],
-      ?url: String?
+      ?url: String?,
+      ?force: bool
     ) -> Hash[String, untyped]
 
     private

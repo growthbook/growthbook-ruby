@@ -188,6 +188,45 @@ RSpec.describe 'Growthbook::Context remote evaluation' do
     end
   end
 
+  describe '#refresh_for_remote_eval with force' do
+    let(:repository) do
+      Growthbook::RemoteEvalRepository.new(
+        api_host: 'https://gb-proxy.example.com',
+        client_key: 'sdk-abc123'
+      )
+    end
+
+    it 'serves a fresh cached response without force' do
+      stub_eval('Welcome')
+      gb = Growthbook::Context.new(remote_eval_repository: repository, attributes: { id: '1' })
+
+      stub_eval('Bienvenue')
+      gb.refresh_for_remote_eval
+
+      expect(gb.feature_value('banner_text')).to eq('Welcome')
+    end
+
+    it 'picks up a server change before the TTL expires' do
+      stub_eval('Welcome')
+      gb = Growthbook::Context.new(remote_eval_repository: repository, attributes: { id: '1' })
+
+      stub_eval('Bienvenue')
+
+      expect(gb.refresh_for_remote_eval(force: true)).to be(true)
+      expect(gb.feature_value('banner_text')).to eq('Bienvenue')
+    end
+
+    it 'keeps the current features when the forced request fails' do
+      stub_eval('Welcome')
+      gb = Growthbook::Context.new(remote_eval_repository: repository, attributes: { id: '1' })
+
+      stub_request(:post, endpoint).to_return(status: 500)
+      gb.refresh_for_remote_eval(force: true)
+
+      expect(gb.feature_value('banner_text')).to eq('Welcome')
+    end
+  end
+
   describe 'without remote evaluation' do
     subject(:gb) { Growthbook::Context.new(features: { 'banner_text' => { 'defaultValue' => 'Local' } }) }
 

@@ -71,7 +71,7 @@ module Growthbook
 
     def remote_eval?: () -> bool
 
-    def refresh_for_remote_eval: () -> bool
+    def refresh_for_remote_eval: (?force: bool) -> bool
 
     def eval_feature: (String | Symbol key) -> FeatureResult
 

@@ -241,15 +241,19 @@ module Growthbook
     # needed to pick up feature changes made on the server while the context
     # itself stayed the same (responses are cached for the repository's TTL).
     #
+    # @param force [true, false] Skip the cached response and always request a new
+    #   evaluation, e.g. from a webhook that reports a feature change. Without it a
+    #   server change is only seen once the cached response is older than the TTL.
     # @return [true, false] Whether new features were applied
-    def refresh_for_remote_eval
+    def refresh_for_remote_eval(force: false)
       return false if @initializing || @remote_eval_repository.nil?
 
       data = @remote_eval_repository.fetch(
         attributes: @attributes,
         forced_variations: @forced_variations,
         forced_features: @forced_features,
-        url: @url
+        url: @url,
+        force: force
       )
 
       if data.nil?

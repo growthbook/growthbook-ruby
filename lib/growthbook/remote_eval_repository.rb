@@ -98,17 +98,21 @@ module Growthbook
     # or nil when the request failed and no cached response is available. A
     # failed request falls back to a stale cached response when there is one, so
     # a temporarily unreachable proxy does not wipe out the current features.
-    def fetch(attributes: {}, forced_variations: {}, forced_features: {}, url: nil)
+    #
+    # @param force [true, false] Request a new evaluation even when the cached
+    #   response is still fresh, and overwrite it. A failed forced request falls
+    #   back to the cached response like any other failure.
+    def fetch(attributes: {}, forced_variations: {}, forced_features: {}, url: nil, force: false)
       payload = build_payload(attributes, forced_variations, forced_features, url)
       key = cache_key(payload)
 
       cached = read_cache(key)
-      return apply(cached) if fresh?(cached)
+      return apply(cached) if !force && fresh?(cached)
 
       single_flight(key) do
         # Another thread may have refreshed this key while we waited for the lock
         cached = read_cache(key)
-        next apply(cached) if fresh?(cached)
+        next apply(cached) if !force && fresh?(cached)
 
         response = post(payload)
         # Fall back to the stale entry, if any, rather than dropping the features
@@ -120,12 +124,13 @@ module Growthbook
     end
 
     # Same as #fetch, but raises instead of silently returning nil
-    def fetch!(attributes: {}, forced_variations: {}, forced_features: {}, url: nil)
+    def fetch!(attributes: {}, forced_variations: {}, forced_features: {}, url: nil, force: false)
       result = fetch(
         attributes: attributes,
         forced_variations: forced_variations,
         forced_features: forced_features,
-        url: url
+        url: url,
+        force: force
       )
 
       raise RemoteEvalFetchError if result.nil?
