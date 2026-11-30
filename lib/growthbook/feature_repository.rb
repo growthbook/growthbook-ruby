@@ -26,44 +26,43 @@ module Growthbook
     end
 
     def fetch
-      # Don't let fetch! mistake an earlier response for this request's
-      @response = nil
-      uri = URI(endpoint)
-      res = Net::HTTP.get_response(uri)
-
-      @response = res.is_a?(Net::HTTPSuccess) ? res.body : nil
-
-      return nil if response.nil?
-
-      if use_decryption?
-        parsed_decrypted_response
-      else
-        parsed_plain_text_response
-      end
-    rescue StandardError
-      nil
+      _, features = fetch_with_body
+      features
     end
 
     def fetch!
-      # nil unless this response was parsed; an empty features hash is valid
-      features = fetch
+      body, features = fetch_with_body
 
-      raise FeatureFetchError if response.nil?
-      raise FeatureParseError if features.nil?
+      raise FeatureFetchError if body.nil?
+      raise FeatureParseError unless features.is_a?(Hash)
 
       features
     end
 
     private
 
-    attr_reader :response
+    def fetch_with_body
+      res = Net::HTTP.get_response(URI(endpoint))
+      body = res.body if res.is_a?(Net::HTTPSuccess)
+      return [nil, nil] if body.nil?
+
+      features = if use_decryption?
+                   parsed_decrypted_response(body)
+                 else
+                   parsed_plain_text_response(body)
+                 end
+
+      [body, features]
+    rescue StandardError
+      [body, nil]
+    end
 
     def use_decryption?
       !decryption_key.nil?
     end
 
-    def parsed_plain_text_response
-      parsed = parsed_response
+    def parsed_plain_text_response(body)
+      parsed = parsed_response(body)
       return nil if parsed.nil?
 
       @saved_groups_json = parsed['savedGroups'] || {}
@@ -72,11 +71,11 @@ module Growthbook
       nil
     end
 
-    def parsed_decrypted_response
+    def parsed_decrypted_response(body)
       k = decryption_key
       return nil if k.nil?
 
-      parsed = parsed_response
+      parsed = parsed_response(body)
       return nil if parsed.nil?
 
       @saved_groups_json = decrypted_saved_groups(parsed, k)
@@ -96,11 +95,8 @@ module Growthbook
       parsed['savedGroups'] || {}
     end
 
-    def parsed_response
-      res = response
-      return {} if res.nil?
-
-      JSON.parse(res)
+    def parsed_response(body)
+      JSON.parse(body)
     rescue StandardError
       {}
     end

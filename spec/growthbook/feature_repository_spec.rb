@@ -395,6 +395,33 @@ RSpec.describe Growthbook::FeatureRepository do
     let(:endpoint) { 'https://cdn.growthbook.io/api/features/sdk-repeat' }
     let(:decryption_key) { nil }
 
+    it 'uses its own response when another fetch starts before it returns' do
+      features = { 'flag' => { 'defaultValue' => true } }
+      stub_request(:get, endpoint)
+        .to_return(status: 200, body: JSON.generate('features' => features))
+        .then.to_return { Fiber.yield; { status: 500 } }
+      allow(repository).to receive(:parsed_plain_text_response).and_wrap_original do |parse, *args|
+        result = parse.call(*args)
+        Fiber.yield
+        result
+      end
+
+      first = Fiber.new { repository.fetch! }
+      second = Fiber.new { repository.fetch }
+      first.resume
+      second.resume
+
+      expect(first.resume).to eq(features)
+      expect(second.resume).to be_nil
+    end
+
+    it 'raises a FeatureParseError when features is an array' do
+      stub_request(:get, endpoint)
+        .to_return(status: 200, body: '{"features": []}')
+
+      expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureParseError
+    end
+
     context 'when the payload has no features defined yet' do
       before do
         stub_request(:get, endpoint)
@@ -403,6 +430,19 @@ RSpec.describe Growthbook::FeatureRepository do
 
       it 'returns an empty hash' do
         expect(repository.fetch!).to eq({})
+      end
+    end
+
+    context 'when the decrypted features are an array' do
+      let(:decryption_key) { 'BhB1wORFmZLTDjbvstvS8w==' }
+
+      it 'raises a FeatureParseError' do
+        stub_request(:get, endpoint)
+          .to_return(status: 200, body: '{"encryptedFeatures": "payload"}')
+        allow(Growthbook::DecryptionUtil).to receive(:decrypt)
+          .with('payload', key: decryption_key).and_return('[]')
+
+        expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureParseError
       end
     end
 
