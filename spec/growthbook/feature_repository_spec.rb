@@ -399,8 +399,11 @@ RSpec.describe Growthbook::FeatureRepository do
       features = { 'flag' => { 'defaultValue' => true } }
       stub_request(:get, endpoint)
         .to_return(status: 200, body: JSON.generate('features' => features))
-        .then.to_return { Fiber.yield; { status: 500 } }
-      allow(repository).to receive(:parsed_plain_text_response).and_wrap_original do |parse, *args|
+        .then.to_return do
+          Fiber.yield
+          { status: 500 }
+        end
+      allow(JSON).to receive(:parse).and_wrap_original do |parse, *args|
         result = parse.call(*args)
         Fiber.yield
         result
