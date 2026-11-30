@@ -47,10 +47,10 @@ module Growthbook
       return [nil, nil] if body.nil?
 
       features = if use_decryption?
-                   parsed_decrypted_response(body)
-                 else
-                   parsed_plain_text_response(body)
-                 end
+        parsed_decrypted_response(body)
+      else
+        parsed_plain_text_response(body)
+      end
 
       [body, features]
     rescue StandardError

@@ -443,7 +443,7 @@ RSpec.describe Growthbook::FeatureRepository do
         stub_request(:get, endpoint)
           .to_return(status: 200, body: '{"encryptedFeatures": "payload"}')
         allow(Growthbook::DecryptionUtil).to receive(:decrypt)
-          .with('payload', key: decryption_key).and_return('[]')
+                                               .with('payload', key: decryption_key).and_return('[]')
 
         expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureParseError
       end
