@@ -403,9 +403,11 @@ RSpec.describe Growthbook::FeatureRepository do
           Fiber.yield
           { status: 500 }
         end
+      parses = 0
       allow(JSON).to receive(:parse).and_wrap_original do |parse, *args|
         result = parse.call(*args)
-        Fiber.yield
+        parses += 1
+        Fiber.yield if parses == 1
         result
       end
 
@@ -416,13 +418,23 @@ RSpec.describe Growthbook::FeatureRepository do
 
       expect(first.resume).to eq(features)
       expect(second.resume).to be_nil
+      expect(repository.features_json).to eq(features)
     end
 
-    it 'raises a FeatureParseError when features is an array' do
+    it 'raises a FeatureParseError when features is an array and keeps the last hash' do
       stub_request(:get, endpoint)
-        .to_return(status: 200, body: '{"features": []}')
+        .to_return(
+          status: 200,
+          body: '{"features": {"flag": {"defaultValue": true}}, "savedGroups": {"admins": ["a"]}}'
+        )
+        .then
+        .to_return(status: 200, body: '{"features": [], "savedGroups": {"other": ["b"]}}')
 
+      expect(repository.fetch!).to eq('flag' => { 'defaultValue' => true })
       expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureParseError
+      expect(repository.fetch).to be_nil
+      expect(repository.features_json).to eq('flag' => { 'defaultValue' => true })
+      expect(repository.saved_groups_json).to eq('admins' => ['a'])
     end
 
     context 'when the payload has no features defined yet' do
@@ -439,13 +451,19 @@ RSpec.describe Growthbook::FeatureRepository do
     context 'when the decrypted features are an array' do
       let(:decryption_key) { 'BhB1wORFmZLTDjbvstvS8w==' }
 
-      it 'raises a FeatureParseError' do
+      it 'raises a FeatureParseError and keeps the last hash' do
         stub_request(:get, endpoint)
-          .to_return(status: 200, body: '{"encryptedFeatures": "payload"}')
+          .to_return(status: 200, body: '{"encryptedFeatures": "good"}')
+          .then
+          .to_return(status: 200, body: '{"encryptedFeatures": "bad", "savedGroups": {"other": ["b"]}}')
         allow(Growthbook::DecryptionUtil).to receive(:decrypt)
-                                               .with('payload', key: decryption_key).and_return('[]')
+                                               .and_return('{"flag":{"defaultValue":true}}', '[]')
 
+        expect(repository.fetch!).to eq('flag' => { 'defaultValue' => true })
         expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureParseError
+        expect(repository.fetch).to be_nil
+        expect(repository.features_json).to eq('flag' => { 'defaultValue' => true })
+        expect(repository.saved_groups_json).to eq({})
       end
     end
 

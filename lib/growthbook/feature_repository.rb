@@ -65,8 +65,11 @@ module Growthbook
       parsed = parsed_response(body)
       return nil if parsed.nil?
 
+      features = parsed['features']
+      return nil unless features.is_a?(Hash)
+
       @saved_groups_json = parsed['savedGroups'] || {}
-      @features_json = parsed['features']
+      @features_json = features
     rescue StandardError
       nil
     end
@@ -78,10 +81,14 @@ module Growthbook
       parsed = parsed_response(body)
       return nil if parsed.nil?
 
-      @saved_groups_json = decrypted_saved_groups(parsed, k)
-
       decrypted_str = Growthbook::DecryptionUtil.decrypt(parsed['encryptedFeatures'], key: k)
-      @features_json = JSON.parse(decrypted_str) unless decrypted_str.nil?
+      return nil if decrypted_str.nil?
+
+      features = JSON.parse(decrypted_str)
+      return nil unless features.is_a?(Hash)
+
+      @saved_groups_json = decrypted_saved_groups(parsed, k)
+      @features_json = features
     rescue StandardError
       nil
     end
