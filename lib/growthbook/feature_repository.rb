@@ -11,7 +11,7 @@ module Growthbook
     private_constant :DEFAULT_CACHE_MUTEX
 
     class << self
-      # Cache shared by every repository that was not given one explicitly.
+      # Cache shared by every repository built with `cache: true`.
       #
       # Repositories are usually built per request, so a per-instance cache
       # would be empty on every fetch and the TTL would never take effect.
@@ -38,17 +38,20 @@ module Growthbook
     # Parsed saved groups JSON (used by the $inGroup/$notInGroup operators)
     attr_reader :saved_groups_json
 
-    # [Integer, nil] Seconds a fetched payload stays cached (nil = never expires)
+    # [Integer, nil] Seconds a fetched payload stays cached (nil = never expires).
+    # Only used when caching is enabled.
     attr_reader :ttl
 
+    # @param cache [true, false, nil, Growthbook::FeatureCache] Caching is off by default, so
+    #   every fetch reaches the API. Pass true for the cache shared by the whole process, or
+    #   a FeatureCache to bring your own store.
     def initialize(endpoint:, decryption_key:, ttl: 60, cache: nil)
       @endpoint = endpoint
       @decryption_key = decryption_key
       @features_json = {}
       @saved_groups_json = {}
       @ttl = ttl
-      # false disables caching outright; nil means "no preference", which is the shared default
-      @cache = cache == false ? Growthbook::FeatureCache.new : cache || self.class.default_cache
+      @cache = resolve_cache(cache)
     end
 
     # @param force [true, false] Skip the cached entry and refetch, overwriting it. The supported
@@ -77,6 +80,14 @@ module Growthbook
     end
 
     private
+
+    def resolve_cache(cache)
+      case cache
+      when true then self.class.default_cache
+      when nil, false then Growthbook::FeatureCache.new
+      else cache
+      end
+    end
 
     def fetch_with_body
       res = Net::HTTP.get_response(URI(endpoint))

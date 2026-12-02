@@ -12,7 +12,7 @@ module Growthbook
     @ttl: Integer?
     @cache: FeatureCache
 
-    def initialize: (endpoint: String, decryption_key: String?, ?ttl: Integer?, ?cache: FeatureCache | false | nil) -> void
+    def initialize: (endpoint: String, decryption_key: String?, ?ttl: Integer?, ?cache: FeatureCache | bool | nil) -> void
 
     attr_reader endpoint: String
     attr_reader decryption_key: String?
@@ -25,6 +25,8 @@ module Growthbook
     def fetch!: () -> Hash[String, untyped]
 
     private
+
+    def resolve_cache: (untyped cache) -> FeatureCache
 
     def fetch_with_body: () -> [String?, Hash[String, untyped]?]
 

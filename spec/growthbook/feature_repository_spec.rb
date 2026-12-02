@@ -388,10 +388,8 @@ RSpec.describe Growthbook::FeatureRepository do
   end
 
   describe '#fetch! success detection' do
-    # Each example fetches repeatedly to check how a later response is judged,
-    # so caching is disabled to make every fetch reach the API
     subject(:repository) do
-      described_class.new(endpoint: endpoint, decryption_key: decryption_key, cache: false)
+      described_class.new(endpoint: endpoint, decryption_key: decryption_key)
     end
 
     let(:endpoint) { 'https://cdn.growthbook.io/api/features/sdk-repeat' }
@@ -582,7 +580,7 @@ RSpec.describe Growthbook::FeatureRepository do
     end
 
     it 'serves a second fetch from cache without another request' do
-      repo = described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60)
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60, cache: true)
       first = repo.fetch
       second = repo.fetch
 
@@ -591,11 +589,31 @@ RSpec.describe Growthbook::FeatureRepository do
     end
 
     it 'refetches once the cached entry has expired' do
-      repo = described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 0)
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 0, cache: true)
       repo.fetch
       repo.fetch
 
       expect(a_request(:get, endpoint)).to have_been_made.twice
+    end
+
+    it 'does not cache by default' do
+      stub = stub_request(:get, endpoint).to_return(status: 200, body: json_response)
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil)
+
+      repo.fetch
+      repo.fetch
+
+      expect(stub).to have_been_requested.twice
+    end
+
+    it 'does not let a caller mutation leak to other repositories' do
+      described_class.new(endpoint: endpoint, decryption_key: nil, cache: true).fetch.delete('flag')
+      described_class.new(endpoint: endpoint, decryption_key: nil, cache: true).features_json['flag'] = 'changed'
+
+      second = described_class.new(endpoint: endpoint, decryption_key: nil, cache: true).fetch
+
+      expect(second).to eq('flag' => { 'defaultValue' => true })
+      expect(a_request(:get, endpoint)).to have_been_made.once
     end
 
     it 'disables caching when given false' do
@@ -610,7 +628,7 @@ RSpec.describe Growthbook::FeatureRepository do
 
     it 'refetches past a cached entry when forced' do
       stub = stub_request(:get, endpoint).to_return(status: 200, body: json_response)
-      repo = described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60)
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60, cache: true)
       repo.fetch
 
       repo.fetch(force: true)
@@ -620,9 +638,9 @@ RSpec.describe Growthbook::FeatureRepository do
 
     it 'refetches past an entry another repository wrote' do
       stub = stub_request(:get, endpoint).to_return(status: 200, body: json_response)
-      described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60).fetch
+      described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60, cache: true).fetch
 
-      described_class.new(endpoint: endpoint, decryption_key: nil).fetch(force: true)
+      described_class.new(endpoint: endpoint, decryption_key: nil, cache: true).fetch(force: true)
 
       expect(stub).to have_been_requested.twice
     end
@@ -650,16 +668,16 @@ RSpec.describe Growthbook::FeatureRepository do
     end
 
     it 'shares the default cache between repositories' do
-      described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60).fetch
-      second = described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60).fetch
+      described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60, cache: true).fetch
+      second = described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60, cache: true).fetch
 
       expect(second).to eq('flag' => { 'defaultValue' => true })
       expect(a_request(:get, endpoint)).to have_been_made.once
     end
 
     it 'does not share entries between different decryption keys' do
-      described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60).fetch
-      described_class.new(endpoint: endpoint, decryption_key: 'BhB1wORFmZLTDjbvstvS8w==', ttl: 60).fetch
+      described_class.new(endpoint: endpoint, decryption_key: nil, ttl: 60, cache: true).fetch
+      described_class.new(endpoint: endpoint, decryption_key: 'BhB1wORFmZLTDjbvstvS8w==', ttl: 60, cache: true).fetch
 
       # The second repository has to fetch for itself: the payload the first one
       # cached was never decrypted
@@ -667,10 +685,24 @@ RSpec.describe Growthbook::FeatureRepository do
     end
 
     it 'keeps the raw decryption key out of the cache key' do
+      key = 'BhB1wORFmZLTDjbvstvS8w=='
+      iv = 'a' * 16
+      cipher = OpenSSL::Cipher.new('aes-128-cbc').encrypt
+      cipher.key = Base64.decode64(key)
+      cipher.iv = iv
+      data = cipher.update('{"flag": {"defaultValue": true}}') + cipher.final
+      stub_request(:get, endpoint).to_return(
+        status: 200,
+        body: JSON.generate('encryptedFeatures' => "#{Base64.strict_encode64(iv)}.#{Base64.strict_encode64(data)}")
+      )
       cache = Growthbook::InMemoryFeatureCache.new
-      described_class.new(endpoint: endpoint, decryption_key: 'BhB1wORFmZLTDjbvstvS8w==', cache: cache).fetch
 
-      expect(cache.instance_variable_get(:@store).keys.join).not_to include('BhB1wORFmZLTDjbvstvS8w==')
+      expect(described_class.new(endpoint: endpoint, decryption_key: key, cache: cache).fetch)
+        .to eq('flag' => { 'defaultValue' => true })
+
+      cache_keys = cache.instance_variable_get(:@store).keys
+      expect(cache_keys.size).to eq(1)
+      expect(cache_keys.first).not_to include(key)
     end
   end
 

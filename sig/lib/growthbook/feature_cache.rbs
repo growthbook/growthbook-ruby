@@ -23,6 +23,8 @@ module Growthbook
 
     private
 
+    def deep_copy: (untyped value) -> untyped
+
     def monotonic_now: () -> Float
   end
 end
