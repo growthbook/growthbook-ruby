@@ -36,7 +36,7 @@ describe 'spec coverage' do
     'contextualBandit' => "Contextual bandits aren't implemented"
   }
 
-  spec_sections = JSON.parse(File.read(File.join(__dir__, 'cases.json'))).flat_map do |name, value|
+  spec_sections = JSON.parse(File.read(File.join(__dir__, 'cases.json'), encoding: 'UTF-8')).flat_map do |name, value|
     case value
     when Array then [name]
     when Hash then value.keys.map { |child| "#{name}.#{child}" }
