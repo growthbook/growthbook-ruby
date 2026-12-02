@@ -57,6 +57,13 @@ describe Growthbook::Util do
     end
   end
 
+  describe '.get_bucket_ranges' do
+    it 'falls back to equal weights when a weight is not a number' do
+      expect(described_class.get_bucket_ranges(2, 1.0, [0.5, nil])).to eq([[0.0, 0.5], [0.5, 1.0]])
+      expect(described_class.get_bucket_ranges(2, 1.0, ['0.5', '0.5'])).to eq([[0.0, 0.5], [0.5, 1.0]])
+    end
+  end
+
   describe '.js_number_to_s' do
     it 'formats numbers like JavaScript' do
       {
