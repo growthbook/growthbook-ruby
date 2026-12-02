@@ -76,8 +76,9 @@ module Growthbook
       coverage = 0.0 if coverage.negative?
       coverage = 1.0 if coverage > 1
 
-      # Default to equal weights
-      weights = get_equal_weights(num_variations) if !weights || weights.length != num_variations
+      # Default to equal weights. Non-numeric weights (e.g. a null in the payload) are invalid too:
+      # left in, #sum below would raise out of the evaluation instead of falling back
+      weights = get_equal_weights(num_variations) unless weights.is_a?(Array) && weights.length == num_variations && weights.all?(Numeric)
 
       # If weights don't add up to 1 (or close to it), default to equal weights
       total = weights.sum

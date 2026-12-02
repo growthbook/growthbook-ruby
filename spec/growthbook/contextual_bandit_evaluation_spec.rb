@@ -93,6 +93,18 @@ RSpec.describe 'contextual bandit evaluation' do
       expect(result.variation_weights).to eq([0.5, 0.5])
     end
 
+    it 'buckets with equal weights instead of raising when a leaf weight is not a number' do
+      bandits['cb-bandit']['contexts'][0]['weights'] = [0.5, nil]
+      gb = Growthbook::Context.new(features: features, attributes: { id: '1' }, contextual_bandits: bandits)
+
+      result = gb.eval_feature('bandit-feature').experiment_result
+
+      expect(result.in_experiment).to be(true)
+      # Reported as the leaf supplied them, like the reference implementation
+      expect(result.leaf_id).to eq(1)
+      expect(result.variation_weights).to eq([0.5, nil])
+    end
+
     it 'matches a leaf on the remote saved groups the user is in' do
       remote_bandits = {
         'cb-bandit' => {
