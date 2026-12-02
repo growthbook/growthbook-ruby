@@ -569,4 +569,128 @@ RSpec.describe Growthbook::FeatureRepository do
       end
     end
   end
+
+  describe 'request headers' do
+    let(:endpoint) { 'https://cdn.growthbook.io/api/features/sdk-headers' }
+    let(:json_response) { '{ "status": 200, "features": { "flag": { "defaultValue": true } } }' }
+
+    it 'defaults to no extra headers' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil)
+
+      expect(repo.request_headers).to eq({})
+    end
+
+    it 'sends the configured headers with the request' do
+      stub = stub_request(:get, endpoint)
+               .with(headers: { 'Authorization' => 'Bearer token', 'X-Tenant' => 'acme' })
+               .to_return(status: 200, body: json_response)
+
+      described_class.new(
+        endpoint: endpoint,
+        decryption_key: nil,
+        request_headers: { 'Authorization' => 'Bearer token', 'X-Tenant' => 'acme' }
+      ).fetch
+
+      expect(stub).to have_been_requested
+    end
+
+    it 'sends the configured headers from fetch! too' do
+      # Only matches with the header, so a request without it gets no stubbed response
+      stub_request(:get, endpoint)
+        .with(headers: { 'Authorization' => 'Bearer token' })
+        .to_return(status: 200, body: json_response)
+
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'Authorization' => 'Bearer token' })
+
+      expect(repo.fetch!).to eq('flag' => { 'defaultValue' => true })
+    end
+
+    it 'still parses the payload when headers are configured' do
+      stub_request(:get, endpoint).to_return(status: 200, body: json_response)
+
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'Authorization' => 'Bearer token' })
+
+      expect(repo.fetch).to eq('flag' => { 'defaultValue' => true })
+    end
+
+    it 'stringifies names and values' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X-Tenant': 42 })
+
+      expect(repo.request_headers).to eq('X-Tenant' => '42')
+    end
+
+    it 'treats nil as no headers' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: nil)
+
+      expect(repo.request_headers).to eq({})
+    end
+
+    described_class::RESERVED_HEADERS.each do |reserved|
+      it "rejects the SDK-managed #{reserved} header" do
+        expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { reserved => 'x' }) }
+          .to raise_error(ArgumentError, /managed by the SDK/)
+      end
+    end
+
+    it 'rejects a reserved header whatever its casing' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'ACCEPT-Encoding' => 'br' }) }
+        .to raise_error(ArgumentError, /managed by the SDK/)
+    end
+
+    it 'allows a header the SDK does not set' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'Cache-Control' => 'no-cache' })
+
+      expect(repo.request_headers).to eq('Cache-Control' => 'no-cache')
+    end
+
+    it 'allows overriding the user agent' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'User-Agent' => 'acme/1.0' })
+
+      expect(repo.request_headers).to eq('User-Agent' => 'acme/1.0')
+    end
+
+    it 'cannot be mutated past the checks after construction' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X-A' => '1' })
+
+      expect { repo.request_headers['Accept-Encoding'] = 'br' }.to raise_error(FrozenError)
+    end
+
+    it 'keeps header values out of inspect' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'Authorization' => 'Bearer SUPERSECRET' })
+
+      expect(repo.inspect).to include('Authorization=[REDACTED]')
+      expect(repo.inspect).not_to include('SUPERSECRET')
+    end
+
+    it 'rejects a header name containing CR or LF' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { "X-Evil: injected\r\nX-Smuggled" => 'yes' }) }
+        .to raise_error(ArgumentError, /not a valid header name/)
+    end
+
+    it 'rejects a header name outside the HTTP token grammar' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X,Comma' => '1' }) }
+        .to raise_error(ArgumentError, /not a valid header name/)
+    end
+
+    it 'stores a padded header name stripped' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { ' X-Tenant ' => 'acme' })
+
+      expect(repo.request_headers.keys).to eq(['X-Tenant'])
+    end
+
+    it 'rejects a value containing CR or LF' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X-Token' => "secret\n" }) }
+        .to raise_error(ArgumentError, /cannot contain CR or LF/)
+    end
+
+    it 'rejects a nil value rather than sending an empty header' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { 'X-Token' => nil }) }
+        .to raise_error(ArgumentError, /has no value/)
+    end
+
+    it 'rejects a blank header name' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, request_headers: { '  ' => 'x' }) }
+        .to raise_error(ArgumentError, /cannot be blank/)
+    end
+  end
 end

@@ -1,12 +1,18 @@
 module Growthbook
   # Optional class for fetching features from the GrowthBook API
   class FeatureRepository
-    def initialize: (endpoint: String, decryption_key: String?) -> void
+    RESERVED_HEADERS: Array[String]
+    HEADER_NAME: Regexp
+
+    def initialize: (endpoint: String, decryption_key: String?, ?request_headers: Hash[untyped, untyped]?) -> void
 
     attr_reader endpoint: String
     attr_reader decryption_key: String?
     attr_reader features_json: Hash[String, untyped]
     attr_reader saved_groups_json: Hash[String, untyped]
+    attr_reader request_headers: Hash[String, String]
+
+    def inspect: () -> String
 
     def fetch: () -> (nil | Hash[String, untyped])
 
@@ -15,6 +21,14 @@ module Growthbook
     private
 
     def fetch_with_body: () -> [String?, Hash[String, untyped]?]
+
+    def get_response: (untyped uri) -> untyped
+
+    def validated_request_headers: (Hash[untyped, untyped]? headers) -> Hash[String, String]
+
+    def validated_header_name: (untyped name) -> String
+
+    def validated_header_value: (String name, untyped value) -> String
 
     def parsed_plain_text_response: (String body) -> (nil | Hash[String, untyped])
 
@@ -40,6 +54,14 @@ module Net
   end
 
   class HTTP
-    def get_response: (String) -> untyped
+    class Get
+      def self.new: (untyped uri) -> untyped
+    end
+
+    def self.new: (String? address, Integer? port) -> untyped
+
+    def use_ssl=: (bool) -> void
+
+    def request: (untyped request) -> untyped
   end
 end
