@@ -28,7 +28,8 @@ module Growthbook
     # [Numeric] Seconds to wait for the response to be read
     attr_reader :read_timeout
 
-    # [Numeric] Seconds to wait for the request to be written
+    # [Numeric] Seconds to wait for the request to be written (Ruby 2.6+; ignored on 2.5,
+    # where Net::HTTP has no write timeout)
     attr_reader :write_timeout
 
     def initialize(endpoint:, decryption_key:, open_timeout: DEFAULT_TIMEOUT, read_timeout: DEFAULT_TIMEOUT, write_timeout: DEFAULT_TIMEOUT)
@@ -84,8 +85,9 @@ module Growthbook
       http.open_timeout = @open_timeout
       http.read_timeout = @read_timeout
       # Left at Ruby's own 60s otherwise, so a configured timeout would not cover a connection
-      # that accepts but never drains the socket
-      http.write_timeout = @write_timeout
+      # that accepts but never drains the socket. Net::HTTP only has it from Ruby 2.6, and the
+      # NoMethodError on 2.5 would be swallowed by fetch_with_body, failing every fetch.
+      http.write_timeout = @write_timeout if http.respond_to?(:write_timeout=)
       http
     end
 
