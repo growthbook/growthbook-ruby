@@ -11,21 +11,21 @@ module Growthbook
 
     def fetch: () -> (nil | Hash[String, untyped])
 
-    def fetch!: () -> (nil | Hash[String, untyped])
+    def fetch!: () -> Hash[String, untyped]
 
     private
 
-    attr_reader response: String?
+    def fetch_with_body: () -> [String?, Hash[String, untyped]?]
 
-    def parsed_plain_text_response: () -> (nil | Hash[String, untyped])
+    def parsed_plain_text_response: (String body) -> (nil | Hash[String, untyped])
 
-    def parsed_decrypted_response: () -> (nil | Hash[String, untyped])
+    def parsed_decrypted_response: (String body) -> (nil | Hash[String, untyped])
 
     def decrypted_saved_groups: (Hash[String, untyped] parsed, String key) -> Hash[String, untyped]
 
     def decrypted_contextual_bandits: (Hash[String, untyped] parsed, String key) -> Hash[String, untyped]
 
-    def parsed_response: () -> (nil | Hash[String, untyped])
+    def parsed_response: (String body) -> (nil | Hash[String, untyped])
 
     def use_decryption?: -> bool
 
