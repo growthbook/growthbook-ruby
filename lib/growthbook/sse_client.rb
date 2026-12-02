@@ -19,15 +19,18 @@ module Growthbook
     # Connection failures worth retrying: refused/reset sockets, DNS, timeouts, TLS, closed streams
     NETWORK_ERRORS = [IOError, SystemCallError, SocketError, Timeout::Error, OpenSSL::SSL::SSLError].freeze
 
+    # @param on_connect [Proc, nil] Called each time the stream opens, the first time included,
+    #   before any of its events are read
     # @param on_reconnect [Proc, nil] Called after a dropped stream is open again, since the
     #   server does not replay events that were sent while the client was away
     def initialize(
-      url:, on_event:, on_reconnect: nil, headers: {}, open_timeout: 30, read_timeout: 60,
+      url:, on_event:, on_connect: nil, on_reconnect: nil, headers: {}, open_timeout: 30, read_timeout: 60,
       reconnect_delay: 1, max_reconnect_delay: 60
     )
       @uri = URI(url)
       @host = @uri.hostname || raise(ArgumentError, "SSE url has no host: #{url}")
       @on_event = on_event
+      @on_connect = on_connect
       @on_reconnect = on_reconnect
       @connected = false
       @headers = DEFAULT_HEADERS.merge(headers)
@@ -113,7 +116,8 @@ module Growthbook
           @errors = 0
           reconnected = @connected
           @connected = true
-          notify_reconnect if reconnected
+          notify(@on_connect, 'connect')
+          notify(@on_reconnect, 'reconnect') if reconnected
           stream(response)
         end
       end
@@ -160,10 +164,11 @@ module Growthbook
       warn("GrowthBook SSE: event handler failed: #{e.message}")
     end
 
-    def notify_reconnect
-      @on_reconnect&.call
+    # A failing connect/reconnect handler must not end the stream either
+    def notify(callback, name)
+      callback&.call
     rescue StandardError => e
-      warn("GrowthBook SSE: reconnect handler failed: #{e.message}")
+      warn("GrowthBook SSE: #{name} handler failed: #{e.message}")
     end
 
     # Doubles with each failure in a row, plus up to 100% random jitter, as in the JS SDK

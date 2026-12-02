@@ -90,6 +90,24 @@ RSpec.describe Growthbook::SSEClient do
       expect(events).to include(:reconnect)
     end
 
+    it 'reports every connection, the first included, before its events' do
+      # How many events had arrived when each connection opened
+      connects = []
+      connecting = described_class.new(
+        url: start_server(server, responses),
+        on_event: handler,
+        on_connect: -> { connects << events.size },
+        reconnect_delay: reconnect_delay,
+        max_reconnect_delay: 0.05
+      )
+      connecting.start
+      wait_until { connects.size >= 2 }
+      connecting.stop
+
+      expect(connects.first).to eq(0)
+      expect(connects.size).to be >= 2
+    end
+
     context 'when the server fails before it succeeds' do
       let(:responses) { [[503], [200, features_event]] }
 

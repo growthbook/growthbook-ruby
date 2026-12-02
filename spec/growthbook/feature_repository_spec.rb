@@ -429,20 +429,62 @@ RSpec.describe Growthbook::FeatureRepository do
       repo.fetch
 
       expect(repo.start_auto_refresh(on_update: on_update)).to be(true)
-      wait_until { updates.any? }
+      wait_until { updates.include?({ 'banner' => { 'defaultValue' => 1 } }) }
 
       expect(repo.features_json).to eq({ 'banner' => { 'defaultValue' => 1 } })
-      expect(updates.first).to eq(repo.features_json)
+      expect(updates.last).to eq(repo.features_json)
+    end
+
+    it 'fetches once the stream first connects, to catch up on changes made before it' do
+      # No reconnect within the example, so only the first connection can explain the update
+      allow(Growthbook::SSEClient).to receive(:new).and_wrap_original do |original, options|
+        original.call(**options, reconnect_delay: 30, max_reconnect_delay: 30)
+      end
+      stub_features('{"features":{}}')
+      repo.fetch
+      stub_features('{"features":{"banner":{"defaultValue":4}}}')
+      stub_request(:get, stream_url).to_return(status: 200, body: ": no events yet\n\n")
+
+      repo.start_auto_refresh(on_update: on_update)
+      wait_until { updates.any? }
+
+      expect(repo.features_json).to eq({ 'banner' => { 'defaultValue' => 4 } })
+    end
+
+    it 'ignores a payload older than the one it already has' do
+      stub_features('{"dateUpdated":"2026-10-05T00:00:00Z","features":{"banner":{"defaultValue":"new"}}}')
+      repo.fetch
+      stub_request(:get, stream_url).to_return(
+        status: 200,
+        body: "event: features\ndata: {\"dateUpdated\":\"2026-10-04T00:00:00Z\",\"features\":{\"banner\":{\"defaultValue\":\"old\"}}}\n\n"
+      )
+
+      repo.start_auto_refresh(on_update: on_update)
+      # One update for the catch-up fetch on connect, one for the stale event
+      wait_until { updates.size >= 2 }
+
+      expect(repo.features_json).to eq({ 'banner' => { 'defaultValue' => 'new' } })
+    end
+
+    it 'applies a payload without dateUpdated even after a dated one' do
+      stub_features('{"dateUpdated":"2026-10-05T00:00:00Z","features":{}}')
+      repo.fetch
+      stub_features('{"features":{"banner":{"defaultValue":5}}}')
+
+      expect(repo.fetch).to eq({ 'banner' => { 'defaultValue' => 5 } })
     end
 
     it 'fetches again on a "features-updated" event' do
       stub_features('{"features":{}}')
       repo.fetch
-      stub_features('{"features":{"banner":{"defaultValue":2}}}')
+      # The catch-up fetch on connect still sees the old payload; only the event's fetch sees the new one
+      stub_request(:get, endpoint)
+        .to_return(status: 200, body: '{"features":{}}', headers: { 'x-sse-support' => 'enabled' })
+        .then.to_return(status: 200, body: '{"features":{"banner":{"defaultValue":2}}}', headers: { 'x-sse-support' => 'enabled' })
       stub_request(:get, stream_url).to_return(status: 200, body: "event: features-updated\n\n")
 
       repo.start_auto_refresh(on_update: on_update)
-      wait_until { updates.any? }
+      wait_until { updates.size >= 2 }
 
       expect(repo.features_json).to eq({ 'banner' => { 'defaultValue' => 2 } })
     end
@@ -481,11 +523,14 @@ RSpec.describe Growthbook::FeatureRepository do
       end
       stub_features('{"features":{}}')
       repo.fetch
-      stub_features('{"features":{"banner":{"defaultValue":3}}}')
+      # The first connection's catch-up still sees the old payload; the reconnect's sees the new one
+      stub_request(:get, endpoint)
+        .to_return(status: 200, body: '{"features":{}}', headers: { 'x-sse-support' => 'enabled' })
+        .then.to_return(status: 200, body: '{"features":{"banner":{"defaultValue":3}}}', headers: { 'x-sse-support' => 'enabled' })
       stub_request(:get, stream_url).to_return(status: 200, body: '')
 
       repo.start_auto_refresh(on_update: on_update)
-      wait_until { updates.any? }
+      wait_until { updates.size >= 2 }
 
       expect(repo.features_json).to eq({ 'banner' => { 'defaultValue' => 3 } })
     end
@@ -544,6 +589,29 @@ RSpec.describe Growthbook::FeatureRepository do
 
       expect(repo.snapshot).to eq(before)
       expect(repo.saved_groups_json).to eq({ 'g' => ['old'] })
+    end
+  end
+
+  describe 'restarting the stream in a forked child' do
+    it 'starts a single stream when several threads read features at once' do
+      repo = described_class.new(endpoint: 'https://cdn.growthbook.io/api/features/sdk-race', decryption_key: nil)
+      starts = Queue.new
+      # As if the parent had been streaming before the fork: the slow restart widens the race
+      repo.instance_variable_set(:@sse_pid, Process.pid + 1)
+      slow_restart = lambda do
+        sleep 0.05
+        starts << :started
+      end
+      repo.instance_variable_set(:@sse_restart, slow_restart)
+      # A slow pid lookup lets every thread pass the unlocked check before any of them restarts
+      allow(Process).to receive(:pid).and_wrap_original do |pid|
+        sleep 0.01
+        pid.call
+      end
+
+      Array.new(8) { Thread.new { repo.features_json } }.each(&:join)
+
+      expect(starts.size).to eq(1)
     end
   end
 

@@ -6,6 +6,8 @@ module Growthbook
     attr_reader endpoint: String
     attr_reader decryption_key: String?
     @lock: Thread::Mutex
+    @sse_lock: Thread::Mutex
+    @snapshot_date: String?
 
     def features_json: () -> Hash[String, untyped]
 
@@ -53,6 +55,8 @@ module Growthbook
 
     def restart_after_fork: () -> void
 
+    def restart_stream: () -> void
+
     def register_at_exit: () -> void
 
     def streaming_url: (String? streaming_host) -> String
@@ -70,7 +74,9 @@ module Growthbook
 
     def parsed_response: (String body) -> (nil | Hash[String, untyped])
 
-    def publish: (Hash[String, untyped] features, Hash[String, untyped] saved_groups) -> Hash[String, untyped]
+    def publish: (Hash[String, untyped] features, Hash[String, untyped] saved_groups, ?untyped date_updated) -> Hash[String, untyped]
+
+    def stale?: (untyped date_updated) -> bool
 
     def use_decryption?: -> bool
 

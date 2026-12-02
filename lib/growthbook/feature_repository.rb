@@ -16,7 +16,10 @@ module Growthbook
       @endpoint = endpoint
       @decryption_key = decryption_key
       @snapshot = [{}, {}]
+      @snapshot_date = nil
       @lock = Mutex.new
+      # Guards starting the stream, so concurrent readers in a freshly forked worker can't each start one
+      @sse_lock = Mutex.new
       @sse_supported = false
       @sse_client = nil
       @sse_pid = nil
@@ -59,7 +62,7 @@ module Growthbook
         return false
       end
 
-      start_streaming(streaming_host, headers, on_update)
+      @sse_lock.synchronize { start_streaming(streaming_host, headers, on_update) }
       true
     end
 
@@ -122,7 +125,8 @@ module Growthbook
       end
     end
 
-    # Doesn't re-check sse_supported?, so a forked child restarts the stream its parent ran
+    # Doesn't re-check sse_supported?, so a forked child restarts the stream its parent ran.
+    # Callers hold @sse_lock.
     def start_streaming(streaming_host, headers, on_update)
       url = streaming_url(streaming_host)
       @sse_restart = -> { start_streaming(streaming_host, headers, on_update) }
@@ -133,8 +137,9 @@ module Growthbook
         url: url,
         headers: headers,
         on_event: ->(event) { handle_sse_event(event, on_update) },
-        # Events sent while the stream was down are not replayed, so fetch what was missed
-        on_reconnect: -> { handle_sse_event({ type: 'features-updated', data: '' }, on_update) }
+        # Events are not replayed, so fetch whatever changed while there was no stream: since the
+        # last fetch the first time (or, in a forked child, since the fork), since the drop after that
+        on_connect: -> { handle_sse_event({ type: 'features-updated', data: '' }, on_update) }
       )
       @sse_client.start
     end
@@ -144,6 +149,11 @@ module Growthbook
     def restart_after_fork
       return if @sse_pid.nil? || @sse_pid == Process.pid
 
+      # Re-checked under the lock: another thread may have restarted it while this one waited
+      @sse_lock.synchronize { restart_stream unless @sse_pid == Process.pid }
+    end
+
+    def restart_stream
       @sse_pid = Process.pid
       @sse_client = nil
       @sse_restart&.call
@@ -195,7 +205,7 @@ module Growthbook
       features = parsed['features']
       return nil unless features.is_a?(Hash)
 
-      publish(features, parsed['savedGroups'] || {})
+      publish(features, parsed['savedGroups'] || {}, parsed['dateUpdated'])
     rescue StandardError
       nil
     end
@@ -213,16 +223,31 @@ module Growthbook
       features = JSON.parse(decrypted_str)
       return nil unless features.is_a?(Hash)
 
-      publish(features, decrypted_saved_groups(parsed, k))
+      publish(features, decrypted_saved_groups(parsed, k), parsed['dateUpdated'])
     rescue StandardError
       nil
     end
 
     # Swaps features and saved groups in a single assignment, so a reader never sees
-    # the features of one payload next to the saved groups of another
-    def publish(features, saved_groups)
+    # the features of one payload next to the saved groups of another.
+    #
+    # A payload older than the one already published is dropped: a fetch that was in flight
+    # while the stream delivered a newer payload must not roll it back. Payloads without
+    # dateUpdated are always applied. Callers hold @lock.
+    def publish(features, saved_groups, date_updated = nil)
+      return @snapshot[0] if stale?(date_updated)
+
       @snapshot = [features, saved_groups]
+      @snapshot_date = date_updated.is_a?(String) ? date_updated : nil
       features
+    end
+
+    # dateUpdated is an ISO 8601 UTC timestamp, so two of them compare correctly as strings
+    def stale?(date_updated)
+      current = @snapshot_date
+      return false unless date_updated.is_a?(String) && !current.nil?
+
+      date_updated < current
     end
 
     def decrypted_saved_groups(parsed, key)
