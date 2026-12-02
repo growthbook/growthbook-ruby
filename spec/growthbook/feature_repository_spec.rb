@@ -645,13 +645,21 @@ RSpec.describe Growthbook::FeatureRepository do
         end
       end
 
-      it 'applies the configured timeouts to the HTTP client' do
-        repo = described_class.new(endpoint: endpoint, decryption_key: nil, open_timeout: 3, read_timeout: 4, write_timeout: 5)
+      it 'applies the configured open and read timeouts to the HTTP client' do
+        repo = described_class.new(endpoint: endpoint, decryption_key: nil, open_timeout: 3, read_timeout: 4)
 
         expect(repo.fetch).to eq('flag' => { 'defaultValue' => true })
         expect(clients.size).to eq(1)
         expect(clients.first.open_timeout).to eq(3)
         expect(clients.first.read_timeout).to eq(4)
+      end
+
+      it 'applies the configured write timeout to the HTTP client' do
+        skip 'Net::HTTP has no write timeout before Ruby 2.6' unless Net::HTTP.method_defined?(:write_timeout)
+
+        repo = described_class.new(endpoint: endpoint, decryption_key: nil, write_timeout: 5)
+
+        expect(repo.fetch).to eq('flag' => { 'defaultValue' => true })
         expect(clients.first.write_timeout).to eq(5)
       end
 
