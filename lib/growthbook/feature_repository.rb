@@ -78,44 +78,48 @@ module Growthbook
     end
 
     def fetch
-      uri = URI(endpoint)
-      res = Net::HTTP.get_response(uri)
-
-      # Only a successful response speaks for the server; a 5xx from a proxy usually lacks the header
-      @sse_supported = res['x-sse-support'] == 'enabled' if res.is_a?(Net::HTTPSuccess)
-      body = res.is_a?(Net::HTTPSuccess) ? res.body : nil
-
-      @lock.synchronize do
-        @response = body
-        return nil if response.nil?
-
-        apply_response
-      end
-    rescue StandardError
-      nil
+      _, features = fetch_with_body
+      features
     end
 
     def fetch!
-      fetch
+      body, features = fetch_with_body
 
-      raise FeatureFetchError if response.nil?
-      raise FeatureParseError if features_json.nil? || features_json.empty?
+      raise FeatureFetchError if body.nil?
+      raise FeatureParseError unless features.is_a?(Hash)
 
-      features_json
+      features
     end
 
     private
 
-    attr_reader :response
+    def fetch_with_body
+      res = Net::HTTP.get_response(URI(endpoint))
+      return [nil, nil] unless res.is_a?(Net::HTTPSuccess)
+
+      # Only a successful response speaks for the server; a 5xx from a proxy usually lacks the header
+      @sse_supported = res['x-sse-support'] == 'enabled'
+      body = res.body
+      return [nil, nil] if body.nil?
+
+      [body, apply_body(body)]
+    rescue StandardError
+      [body, nil]
+    end
 
     # Applies a payload pushed by the SSE stream, exactly as if fetch had returned it
     def apply_payload(json)
-      @lock.synchronize do
-        @response = json
-        apply_response
-      end
+      apply_body(json)
     rescue StandardError
       nil
+    end
+
+    # Parses and publishes one payload. Serialized so a fetch and an SSE event applying
+    # payloads at the same time can't interleave.
+    def apply_body(body)
+      @lock.synchronize do
+        use_decryption? ? parsed_decrypted_response(body) : parsed_plain_text_response(body)
+      end
     end
 
     # Doesn't re-check sse_supported?, so a forked child restarts the stream its parent ran
@@ -180,39 +184,36 @@ module Growthbook
       on_update&.call(features, saved_groups)
     end
 
-    def apply_response
-      if use_decryption?
-        parsed_decrypted_response
-      else
-        parsed_plain_text_response
-      end
-    end
-
     def use_decryption?
       !decryption_key.nil?
     end
 
-    def parsed_plain_text_response
-      parsed = parsed_response
+    def parsed_plain_text_response(body)
+      parsed = parsed_response(body)
       return nil if parsed.nil?
 
-      publish(parsed['features'], parsed['savedGroups'] || {})
+      features = parsed['features']
+      return nil unless features.is_a?(Hash)
+
+      publish(features, parsed['savedGroups'] || {})
     rescue StandardError
       nil
     end
 
-    def parsed_decrypted_response
+    def parsed_decrypted_response(body)
       k = decryption_key
       return nil if k.nil?
 
-      parsed = parsed_response
+      parsed = parsed_response(body)
       return nil if parsed.nil?
 
-      saved_groups = decrypted_saved_groups(parsed, k)
       decrypted_str = Growthbook::DecryptionUtil.decrypt(parsed['encryptedFeatures'], key: k)
       return nil if decrypted_str.nil?
 
-      publish(JSON.parse(decrypted_str), saved_groups)
+      features = JSON.parse(decrypted_str)
+      return nil unless features.is_a?(Hash)
+
+      publish(features, decrypted_saved_groups(parsed, k))
     rescue StandardError
       nil
     end
@@ -233,11 +234,8 @@ module Growthbook
       parsed['savedGroups'] || {}
     end
 
-    def parsed_response
-      res = response
-      return {} if res.nil?
-
-      JSON.parse(res)
+    def parsed_response(body)
+      JSON.parse(body)
     rescue StandardError
       {}
     end
