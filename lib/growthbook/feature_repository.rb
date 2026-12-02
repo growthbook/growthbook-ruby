@@ -55,41 +55,67 @@ module Growthbook
     #   way to get a fresh payload, including past an entry another repository wrote to the
     #   shared cache - a repository's own ttl governs what it writes, not what it reads.
     def fetch(force: false)
-      cached = force ? nil : @cache.get(cache_key)
-      unless cached.nil?
-        @features_json = cached['features']
-        @saved_groups_json = cached['savedGroups']
-        return @features_json
-      end
+      cached = force ? nil : cached_features
+      return cached unless cached.nil?
 
-      uri = URI(endpoint)
-      res = Net::HTTP.get_response(uri)
-
-      @response = res.is_a?(Net::HTTPSuccess) ? res.body : nil
-
-      return nil if response.nil?
-
-      result = use_decryption? ? parsed_decrypted_response : parsed_plain_text_response
-      @cache.set(cache_key, { 'features' => @features_json, 'savedGroups' => @saved_groups_json }, @ttl) unless result.nil?
-      result
-    rescue StandardError
-      nil
+      _, features = fetch_with_body
+      features
     end
 
     def fetch!
-      fetch
+      # A cache hit populates features_json without an HTTP response, so it is
+      # returned before the response-based checks below
+      cached = cached_features
+      return cached unless cached.nil?
 
-      # A cache hit populates features_json without an HTTP response, so only
-      # treat a missing response as a fetch error when we also have no features
-      raise FeatureFetchError if response.nil? && (features_json.nil? || features_json.empty?)
-      raise FeatureParseError if features_json.nil? || features_json.empty?
+      body, features = fetch_with_body
 
-      features_json
+      raise FeatureFetchError if body.nil?
+      raise FeatureParseError unless features.is_a?(Hash)
+
+      features
     end
 
     private
 
-    attr_reader :response
+    def fetch_with_body
+      res = Net::HTTP.get_response(URI(endpoint))
+      body = res.body if res.is_a?(Net::HTTPSuccess)
+      return [nil, nil] if body.nil?
+
+      features = if use_decryption?
+        parsed_decrypted_response(body)
+      else
+        parsed_plain_text_response(body)
+      end
+
+      store_in_cache if features.is_a?(Hash)
+
+      [body, features]
+    rescue StandardError
+      [body, nil]
+    end
+
+    # Loads a cached payload into features_json/saved_groups_json and returns
+    # the features, or nil on a miss. A failing cache store is treated as a miss
+    # so a broken backend falls through to the API instead of hiding features.
+    def cached_features
+      cached = @cache.get(cache_key)
+      return nil unless cached.is_a?(Hash) && cached['features'].is_a?(Hash)
+
+      @features_json = cached['features']
+      @saved_groups_json = cached['savedGroups'] || {}
+      @features_json
+    rescue StandardError
+      nil
+    end
+
+    # A failing cache store must not discard a payload that was fetched and parsed
+    def store_in_cache
+      @cache.set(cache_key, { 'features' => @features_json, 'savedGroups' => @saved_groups_json }, @ttl)
+    rescue StandardError
+      nil
+    end
 
     # The decryption key is part of the key because the cache is shared: two
     # repositories on the same endpoint with different keys store different
@@ -107,27 +133,34 @@ module Growthbook
       !decryption_key.nil?
     end
 
-    def parsed_plain_text_response
-      parsed = parsed_response
+    def parsed_plain_text_response(body)
+      parsed = parsed_response(body)
       return nil if parsed.nil?
 
+      features = parsed['features']
+      return nil unless features.is_a?(Hash)
+
       @saved_groups_json = parsed['savedGroups'] || {}
-      @features_json = parsed['features']
+      @features_json = features
     rescue StandardError
       nil
     end
 
-    def parsed_decrypted_response
+    def parsed_decrypted_response(body)
       k = decryption_key
       return nil if k.nil?
 
-      parsed = parsed_response
+      parsed = parsed_response(body)
       return nil if parsed.nil?
 
-      @saved_groups_json = decrypted_saved_groups(parsed, k)
-
       decrypted_str = Growthbook::DecryptionUtil.decrypt(parsed['encryptedFeatures'], key: k)
-      @features_json = JSON.parse(decrypted_str) unless decrypted_str.nil?
+      return nil if decrypted_str.nil?
+
+      features = JSON.parse(decrypted_str)
+      return nil unless features.is_a?(Hash)
+
+      @saved_groups_json = decrypted_saved_groups(parsed, k)
+      @features_json = features
     rescue StandardError
       nil
     end
@@ -141,11 +174,8 @@ module Growthbook
       parsed['savedGroups'] || {}
     end
 
-    def parsed_response
-      res = response
-      return {} if res.nil?
-
-      JSON.parse(res)
+    def parsed_response(body)
+      JSON.parse(body)
     rescue StandardError
       {}
     end

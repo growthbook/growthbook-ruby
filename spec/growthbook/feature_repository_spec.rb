@@ -387,6 +387,124 @@ RSpec.describe Growthbook::FeatureRepository do
     end
   end
 
+  describe '#fetch! success detection' do
+    # Each example fetches repeatedly to check how a later response is judged,
+    # so caching is disabled to make every fetch reach the API
+    subject(:repository) do
+      described_class.new(endpoint: endpoint, decryption_key: decryption_key, cache: false)
+    end
+
+    let(:endpoint) { 'https://cdn.growthbook.io/api/features/sdk-repeat' }
+    let(:decryption_key) { nil }
+
+    it 'uses its own response when another fetch starts before it returns' do
+      features = { 'flag' => { 'defaultValue' => true } }
+      stub_request(:get, endpoint)
+        .to_return(status: 200, body: JSON.generate('features' => features))
+        .then.to_return do
+          Fiber.yield
+          { status: 500 }
+        end
+      parses = 0
+      allow(JSON).to receive(:parse).and_wrap_original do |parse, *args|
+        result = parse.call(*args)
+        parses += 1
+        Fiber.yield if parses == 1
+        result
+      end
+
+      first = Fiber.new { repository.fetch! }
+      second = Fiber.new { repository.fetch }
+      first.resume
+      second.resume
+
+      expect(first.resume).to eq(features)
+      expect(second.resume).to be_nil
+      expect(repository.features_json).to eq(features)
+    end
+
+    it 'raises a FeatureParseError when features is an array and keeps the last hash' do
+      stub_request(:get, endpoint)
+        .to_return(
+          status: 200,
+          body: '{"features": {"flag": {"defaultValue": true}}, "savedGroups": {"admins": ["a"]}}'
+        )
+        .then
+        .to_return(status: 200, body: '{"features": [], "savedGroups": {"other": ["b"]}}')
+
+      expect(repository.fetch!).to eq('flag' => { 'defaultValue' => true })
+      expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureParseError
+      expect(repository.fetch).to be_nil
+      expect(repository.features_json).to eq('flag' => { 'defaultValue' => true })
+      expect(repository.saved_groups_json).to eq('admins' => ['a'])
+    end
+
+    context 'when the payload has no features defined yet' do
+      before do
+        stub_request(:get, endpoint)
+          .to_return(status: 200, body: '{"status": 200, "features": {}}', headers: {})
+      end
+
+      it 'returns an empty hash' do
+        expect(repository.fetch!).to eq({})
+      end
+    end
+
+    context 'when the decrypted features are an array' do
+      let(:decryption_key) { 'BhB1wORFmZLTDjbvstvS8w==' }
+
+      it 'raises a FeatureParseError and keeps the last hash' do
+        stub_request(:get, endpoint)
+          .to_return(status: 200, body: '{"encryptedFeatures": "good"}')
+          .then
+          .to_return(status: 200, body: '{"encryptedFeatures": "bad", "savedGroups": {"other": ["b"]}}')
+        allow(Growthbook::DecryptionUtil).to receive(:decrypt)
+                                               .and_return('{"flag":{"defaultValue":true}}', '[]')
+
+        expect(repository.fetch!).to eq('flag' => { 'defaultValue' => true })
+        expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureParseError
+        expect(repository.fetch).to be_nil
+        expect(repository.features_json).to eq('flag' => { 'defaultValue' => true })
+        expect(repository.saved_groups_json).to eq({})
+      end
+    end
+
+    context 'when a later encrypted payload cannot be parsed' do
+      let(:decryption_key) { 'BhB1wORFmZLTDjbvstvS8w==' }
+      let(:good_body) do
+        iv = 'a' * 16
+        cipher = OpenSSL::Cipher.new('aes-128-cbc').encrypt
+        cipher.key = Base64.decode64(decryption_key)
+        cipher.iv = iv
+        data = cipher.update('{"flag": {"defaultValue": true}}') + cipher.final
+        JSON.generate('encryptedFeatures' => "#{Base64.strict_encode64(iv)}.#{Base64.strict_encode64(data)}")
+      end
+
+      before do
+        stub_request(:get, endpoint)
+          .to_return({ status: 200, body: good_body }, { status: 200, body: 'not json' })
+        repository.fetch!
+      end
+
+      it 'raises a FeatureParseError instead of returning the previous features' do
+        expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureParseError
+      end
+    end
+
+    context 'when a later request fails at the network level' do
+      before do
+        stub_request(:get, endpoint)
+          .to_return(status: 200, body: '{"features": {"flag": {"defaultValue": true}}}')
+          .then.to_raise(SocketError)
+        repository.fetch!
+      end
+
+      it 'raises a FeatureFetchError' do
+        expect { repository.fetch! }.to raise_error Growthbook::FeatureRepository::FeatureFetchError
+      end
+    end
+  end
+
   describe '#saved_groups_json' do
     subject(:repository) do
       described_class.new(endpoint: endpoint, decryption_key: decryption_key)

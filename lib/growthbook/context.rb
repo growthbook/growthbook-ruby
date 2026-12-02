@@ -38,6 +38,11 @@ module Growthbook
     # @return [Hash[String, Array]] Saved groups, used by the $inGroup/$notInGroup operators
     attr_reader :saved_groups
 
+    # @return [Array<String>, nil] The remote saved groups the user is in, resolved by the app.
+    #   nil means unresolved, which is not the same as no groups: rules using remote
+    #   groups then fail, "not in group" included. See #add_remote_saved_groups.
+    attr_reader :remote_group_ids
+
     # @return [Growthbook::StickyBucketService] Sticky bucket service for sticky bucketing
     attr_reader :sticky_bucket_service
 
@@ -63,9 +68,11 @@ module Growthbook
       @impressions = {}
       @sticky_bucket_assignment_docs = {}
       @saved_groups = {}
+      @remote_group_ids = nil
 
       features = {}
       attributes = {}
+      remote_group_ids = nil
 
       options.transform_keys(&:to_sym).each do |key, value|
         case key
@@ -98,6 +105,8 @@ module Growthbook
           @sticky_bucket_identifier_attributes = value
         when :saved_groups, :savedGroups
           @saved_groups = value || {}
+        when :remote_group_ids, :remoteGroupIds
+          remote_group_ids = value
         else
           warn("Unknown context option: #{key}")
         end
@@ -105,6 +114,7 @@ module Growthbook
 
       @using_derived_sticky_bucket_attributes = !@sticky_bucket_identifier_attributes
       self.attributes = attributes
+      self.remote_group_ids = remote_group_ids
       self.features = features
     end
 
@@ -125,8 +135,65 @@ module Growthbook
 
     def attributes=(attrs)
       @attributes = stringify_keys(attrs || {})
+      @condition_attributes = RemoteSavedGroups.with_ids(@attributes, @remote_group_ids)
 
       refresh_sticky_buckets
+    end
+
+    # Sets the remote saved groups the user is in. A remote saved group keeps its
+    # members outside the payload, so the app resolves the user's groups and passes
+    # their ids here, or uses #add_remote_saved_groups. Conditions read them as the
+    # `__gb_remoteGroupIds` attribute, over any value the attributes set for it.
+    #
+    # Pass nil while the groups are unresolved: rules that use remote groups then
+    # fail, including "not in group". Don't pass [] for that: it means "in no
+    # group", so "not in group" rules match.
+    #
+    # @param ids [Array<String>, nil]
+    def remote_group_ids=(ids)
+      @remote_group_ids = ids&.map(&:to_s)
+      @condition_attributes = RemoteSavedGroups.with_ids(@attributes, @remote_group_ids)
+    end
+
+    def saved_groups=(saved_groups)
+      @saved_groups = saved_groups || {}
+    end
+
+    # Looks up the user's remote saved groups with resolver and sets them as
+    # #remote_group_ids. Leaves the context unchanged when the payload has no
+    # remote groups or the resolver raises.
+    #
+    # Requires a saved group references v2 payload for the group metadata. With
+    # inline/v1 payloads, resolve membership in the app and set #remote_group_ids
+    # directly instead.
+    #
+    # @param resolver [#call] Called with the attributes the payload's remote groups
+    #   use (keyed by attributeKey) and the groups (hashes with 'id', 'attributeKey'
+    #   and, for a derived group, 'valuesFrom'). Returns the ids of the groups the
+    #   user is in. See Growthbook::RedisResolver.
+    # @return [Growthbook::Context] self
+    def add_remote_saved_groups(resolver)
+      saved_groups = @saved_groups
+      # No remote entries doesn't mean no remote rules: payloads for SDKs without
+      # remote support check __gb_remoteGroupIds directly. Leaving it unset makes
+      # those rules fail closed; [] would let every "not in group" rule match.
+      return self if RemoteSavedGroups.groups(saved_groups).empty?
+
+      ids = RemoteSavedGroups.resolve(@attributes, saved_groups, resolver)
+      # A new payload set during the lookup can add groups the result doesn't
+      # cover, and a missing group would pass "not in group" rules. Look up once
+      # more for the new payload.
+      unless @saved_groups.equal?(saved_groups)
+        return self if RemoteSavedGroups.groups(@saved_groups).empty?
+
+        ids = RemoteSavedGroups.resolve(@attributes, @saved_groups, resolver)
+      end
+      self.remote_group_ids = ids
+      self
+    rescue StandardError => e
+      # The class only: messages can hold attribute values, such as a Redis key
+      warn("GrowthBook: could not resolve remote saved groups (#{e.class})")
+      self
     end
 
     def forced_variations=(forced_variations)
@@ -138,10 +205,12 @@ module Growthbook
     end
 
     def eval_feature(key)
+      RemoteSavedGroups.warn_if_missing_ids(@attributes, @remote_group_ids, @saved_groups)
       _eval_feature(key, Set.new)
     end
 
     def run(exp)
+      RemoteSavedGroups.warn_if_missing_ids(@attributes, @remote_group_ids, @saved_groups)
       _run(exp)
     end
 
@@ -166,7 +235,7 @@ module Growthbook
 
         return 'cyclic' if parent_res.source == 'cyclicPrerequisite'
 
-        next if Growthbook::Conditions.eval_condition({ 'value' => parent_res.value }, parent_condition['condition'], @saved_groups)
+        next if parent_condition_passes?(parent_res.value, parent_condition['condition'])
         return 'gate' if parent_condition['gate']
 
         return 'fail'
@@ -272,8 +341,8 @@ module Growthbook
       return get_experiment_result(exp, -1, hash_used: false, feature_id: feature_id) unless exp.active
 
       # 6. Get hash_attribute/value and return if empty
-      hash_attribute, hash_value_raw = get_hash_attribute(exp.hash_attribute, exp.fallback_attribute)
-      hash_value = hash_value_raw.to_s
+      hash_attribute, hash_value_raw = get_hash_attribute(exp.hash_attribute, experiment_fallback_attribute(exp))
+      hash_value = hash_string(hash_value_raw)
       return get_experiment_result(exp, -1, hash_used: false, feature_id: feature_id) if hash_value.empty?
 
       assigned = -1
@@ -379,10 +448,20 @@ module Growthbook
       new_hash
     end
 
+    # A malformed prerequisite condition never matches, rather than raising into the app
+    def parent_condition_passes?(parent_value, condition)
+      Growthbook::Conditions.eval_condition({ 'value' => parent_value }, condition || {}, @saved_groups)
+    rescue StandardError
+      false
+    end
+
+    # A condition that raises, such as a malformed one, fails rather than breaking evaluation
     def condition_passes?(condition)
       return false if condition.nil?
 
-      Growthbook::Conditions.eval_condition(@attributes, condition, @saved_groups)
+      Growthbook::Conditions.eval_condition(@condition_attributes, condition, @saved_groups)
+    rescue StandardError
+      false
     end
 
     def get_experiment_result(experiment, variation_index = -1, hash_used: false, feature_id: '', bucket: nil, sticky_bucket_used: false)
@@ -392,7 +471,7 @@ module Growthbook
         in_experiment = false
       end
 
-      hash_attribute, hash_value = get_hash_attribute(experiment.hash_attribute, experiment.fallback_attribute)
+      hash_attribute, hash_value = get_hash_attribute(experiment.hash_attribute, experiment_fallback_attribute(experiment))
       meta = experiment.meta ? experiment.meta[variation_index] : {}
 
       result = Growthbook::InlineExperimentResult.new(
@@ -438,18 +517,43 @@ module Growthbook
       nil
     end
 
+    # Returns the hash attribute and its raw value ('' when missing). Like JS,
+    # only a non-empty string or a finite, non-zero number identifies a user;
+    # anything else counts as missing, and then the fallback attribute is tried
+    # with the same rule.
     def get_hash_attribute(attr, fallback_attr)
-      attr ||= 'id'
+      attr = 'id' if attr.nil? || attr == ''
 
       val = get_attribute(attr)
+      val = '' unless hashable?(val)
 
       # If no match, try fallback
-      if (val.nil? || val == '') && fallback_attr && @sticky_bucket_service
+      if val == '' && fallback_attr && hashable?(get_attribute(fallback_attr))
         val = get_attribute(fallback_attr)
-        attr = fallback_attr unless val.nil? || val == ''
+        attr = fallback_attr
       end
 
       [attr, val]
+    end
+
+    def hashable?(value)
+      return value != '' if value.is_a?(String)
+      return value != 0 && value.to_f.finite? if value.is_a?(Integer) || value.is_a?(Float)
+
+      false
+    end
+
+    # Formats a hash value like JS String(): 1.0 as "1"
+    def hash_string(value)
+      return value if value.is_a?(String)
+      return Growthbook::Util.js_number_to_s(value) if value.is_a?(Integer) || value.is_a?(Float)
+
+      ''
+    end
+
+    # Experiments only use their fallback attribute with sticky bucketing, like JS
+    def experiment_fallback_attribute(experiment)
+      experiment.fallback_attribute if @sticky_bucket_service && !experiment.disable_sticky_bucketing
     end
 
     def get_attribute(key)
@@ -474,7 +578,7 @@ module Growthbook
 
       _, hash_value_raw = get_hash_attribute(hash_attribute, fallback_attribute)
 
-      hash_value = hash_value_raw.to_s
+      hash_value = hash_string(hash_value_raw)
 
       return false if hash_value.empty?
 
@@ -482,17 +586,20 @@ module Growthbook
       return false if n.nil?
 
       return Growthbook::Util.in_range?(n, range) if range
-      return n <= coverage if coverage
+      # Half-open, like in_range?, so a coverage of k/10000 includes exactly k hash buckets
+      return n < coverage if coverage
 
       true
     end
 
     def filtered_out?(filters)
       filters.any? do |filter|
-        hash_value = get_attribute(filter['attribute'] || 'id').to_s
+        _, hash_value_raw = get_hash_attribute(filter['attribute'], nil)
+        hash_value = hash_string(hash_value_raw)
 
+        # Like JS, a user without a hash value is filtered out
         if hash_value.empty?
-          false
+          true
         else
           n = Growthbook::Util.get_hash(seed: filter['seed'] || '', value: hash_value, version: filter['hashVersion'] || 2)
 
@@ -534,7 +641,7 @@ module Growthbook
 
       @sticky_bucket_identifier_attributes.each do |attr|
         _, hash_value = get_hash_attribute(attr, nil)
-        attributes[attr] = hash_value if hash_value
+        attributes[attr] = hash_string(hash_value)
       end
       attributes
     end
@@ -542,13 +649,13 @@ module Growthbook
     def _get_sticky_bucket_assignments(attr = nil, fallback = nil)
       merged = {}
 
-      _, hash_value = get_hash_attribute(attr, nil)
-      key = "#{attr}||#{hash_value}"
+      attr, hash_value = get_hash_attribute(attr, nil)
+      key = "#{attr}||#{hash_string(hash_value)}"
       merged = @sticky_bucket_assignment_docs[key]['assignments'] if @sticky_bucket_assignment_docs.key?(key)
 
       if fallback
         _, hash_value = get_hash_attribute(fallback, nil)
-        key = "#{fallback}||#{hash_value}"
+        key = "#{fallback}||#{hash_string(hash_value)}"
         if @sticky_bucket_assignment_docs.key?(key)
           @sticky_bucket_assignment_docs[key]['assignments'].each do |k, v|
             merged[k] = v unless merged.key?(k)

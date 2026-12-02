@@ -31,6 +31,11 @@ module Growthbook
 
     attr_reader saved_groups: Hash[String, untyped]
 
+    # The remote saved groups the user is in, resolved by the app. nil means unresolved.
+    attr_reader remote_group_ids: Array[String]?
+
+    @condition_attributes: Hash[String, untyped]
+
     attr_reader sticky_bucket_service: Growthbook::StickyBucketService
 
     attr_reader sticky_bucket_identifier_attributes: Array[String]
@@ -46,6 +51,13 @@ module Growthbook
     def features=: (Hash[String | Symbol, untyped] features) -> void
 
     def attributes=: (Hash[String | Symbol, untyped] attrs) -> untyped
+
+    def remote_group_ids=: (Array[String]? ids) -> Hash[String, untyped]
+
+    def saved_groups=: (Hash[String, untyped]? saved_groups) -> Hash[String, untyped]
+
+    # Looks up the user's remote saved groups with resolver and sets them as remote_group_ids
+    def add_remote_saved_groups: (RemoteSavedGroups::_Resolver resolver) -> Context
 
     def forced_variations=: (Hash[String | Symbol, Integer] forced_variations) -> Hash[String, Integer]
 
@@ -69,6 +81,9 @@ module Growthbook
 
     def stringify_keys: (Hash[String | Symbol, untyped] hash) -> Hash[String, untyped]
 
+    # A malformed prerequisite condition never matches, rather than raising into the app
+    def parent_condition_passes?: (untyped parent_value, Hash[String, untyped]? condition) -> bool
+
     def condition_passes?: (Hash[String, untyped]? condition) -> bool
 
     def get_experiment_result: (InlineExperiment experiment, ?::Integer variation_index, ?hash_used: bool, ?sticky_bucket_used: bool, ?feature_id: ::String | Symbol, ?bucket: Float?) -> InlineExperimentResult
@@ -80,6 +95,12 @@ module Growthbook
     def get_attribute: (String | Symbol key) -> (untyped | "")
 
     def get_hash_attribute: (String | Symbol | nil attribute, String | Symbol | nil fallback) -> [(String | Symbol), (untyped | "")]
+
+    def hashable?: (untyped value) -> bool
+
+    def hash_string: (untyped value) -> String
+
+    def experiment_fallback_attribute: (InlineExperiment experiment) -> String?
 
     def _eval_feature: (String | Symbol key, Set[String] stack) -> FeatureResult
 
