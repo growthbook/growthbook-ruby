@@ -563,38 +563,14 @@
 28
 29
 30
-31
-32
-33
-34
-35
-36
-37
-38
-39
-40
-41
-42
-43</pre>
+31</pre>
     </td>
     <td>
       <pre class="code"><span class="info file"># File 'lib/growthbook/feature_repository.rb', line 28</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch'>fetch</span>
-  <span class='id identifier rubyid_uri'>uri</span> <span class='op'>=</span> <span class='const'>URI</span><span class='lparen'>(</span><span class='id identifier rubyid_endpoint'>endpoint</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_res'>res</span> <span class='op'>=</span> <span class='const'>Net</span><span class='op'>::</span><span class='const'>HTTP</span><span class='period'>.</span><span class='id identifier rubyid_get_response'>get_response</span><span class='lparen'>(</span><span class='id identifier rubyid_uri'>uri</span><span class='rparen'>)</span>
-
-  <span class='ivar'>@response</span> <span class='op'>=</span> <span class='id identifier rubyid_res'>res</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Net</span><span class='op'>::</span><span class='const'>HTTPSuccess</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='id identifier rubyid_res'>res</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span> <span class='op'>:</span> <span class='kw'>nil</span>
-
-  <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>if</span> <span class='id identifier rubyid_response'>response</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-
-  <span class='kw'>if</span> <span class='id identifier rubyid_use_decryption?'>use_decryption?</span>
-    <span class='id identifier rubyid_parsed_decrypted_response'>parsed_decrypted_response</span>
-  <span class='kw'>else</span>
-    <span class='id identifier rubyid_parsed_plain_text_response'>parsed_plain_text_response</span>
-  <span class='kw'>end</span>
-<span class='kw'>rescue</span> <span class='const'>StandardError</span>
-  <span class='kw'>nil</span>
+  <span class='id identifier rubyid__'>_</span><span class='comma'>,</span> <span class='id identifier rubyid_features'>features</span> <span class='op'>=</span> <span class='id identifier rubyid_fetch_with_body'>fetch_with_body</span>
+  <span class='id identifier rubyid_features'>features</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -638,25 +614,25 @@
       <pre class="lines">
 
 
-45
-46
-47
-48
-49
-50
-51
-52</pre>
+33
+34
+35
+36
+37
+38
+39
+40</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/growthbook/feature_repository.rb', line 45</span>
+      <pre class="code"><span class="info file"># File 'lib/growthbook/feature_repository.rb', line 33</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch!'>fetch!</span>
-  <span class='id identifier rubyid_fetch'>fetch</span>
+  <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_features'>features</span> <span class='op'>=</span> <span class='id identifier rubyid_fetch_with_body'>fetch_with_body</span>
 
-  <span class='id identifier rubyid_raise'>raise</span> <span class='const'><span class='object_link'><a href="FeatureRepository/FeatureFetchError.html" title="Growthbook::FeatureRepository::FeatureFetchError (class)">FeatureFetchError</a></span></span> <span class='kw'>if</span> <span class='id identifier rubyid_response'>response</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
-  <span class='id identifier rubyid_raise'>raise</span> <span class='const'><span class='object_link'><a href="FeatureRepository/FeatureParseError.html" title="Growthbook::FeatureRepository::FeatureParseError (class)">FeatureParseError</a></span></span> <span class='kw'>if</span> <span class='id identifier rubyid_features_json'>features_json</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='id identifier rubyid_features_json'>features_json</span><span class='period'>.</span><span class='id identifier rubyid_empty?'>empty?</span>
+  <span class='id identifier rubyid_raise'>raise</span> <span class='const'><span class='object_link'><a href="FeatureRepository/FeatureFetchError.html" title="Growthbook::FeatureRepository::FeatureFetchError (class)">FeatureFetchError</a></span></span> <span class='kw'>if</span> <span class='id identifier rubyid_body'>body</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+  <span class='id identifier rubyid_raise'>raise</span> <span class='const'><span class='object_link'><a href="FeatureRepository/FeatureParseError.html" title="Growthbook::FeatureRepository::FeatureParseError (class)">FeatureParseError</a></span></span> <span class='kw'>unless</span> <span class='id identifier rubyid_features'>features</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Hash</span><span class='rparen'>)</span>
 
-  <span class='id identifier rubyid_features_json'>features_json</span>
+  <span class='id identifier rubyid_features'>features</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -668,7 +644,7 @@
 </div>
 
       <div id="footer">
-  Generated on Mon Nov 30 22:26:36 2026 by
+  Generated on Wed Dec  2 08:57:56 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.46 (ruby-3.2.11).
 </div>
