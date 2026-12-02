@@ -42,7 +42,41 @@ module Growthbook
     end
 
     def fetch
+      _, features = fetch_with_body
+      features
+    end
+
+    def fetch!
+      body, features = fetch_with_body
+
+      raise FeatureFetchError if body.nil?
+      raise FeatureParseError unless features.is_a?(Hash)
+
+      features
+    end
+
+    private
+
+    def fetch_with_body
       uri = URI(endpoint)
+      res = http_client(uri).get(uri.request_uri)
+      body = res.body if res.is_a?(Net::HTTPSuccess)
+      return [nil, nil] if body.nil?
+
+      features = if use_decryption?
+        parsed_decrypted_response(body)
+      else
+        parsed_plain_text_response(body)
+      end
+
+      [body, features]
+    rescue StandardError
+      [body, nil]
+    end
+
+    # An explicit client rather than Net::HTTP.get_response, which leaves every
+    # timeout at Ruby's own 60s
+    def http_client(uri)
       # hostname, not host: an IPv6 literal comes back from host wrapped in
       # brackets, which Net::HTTP cannot connect to
       http = Net::HTTP.new(uri.hostname, uri.port)
@@ -52,38 +86,9 @@ module Growthbook
       # Left at Ruby's own 60s otherwise, so a configured timeout would not cover a connection
       # that accepts but never drains the socket
       http.write_timeout = @write_timeout
-      res = http.get(uri.request_uri)
-
-      @response = res.is_a?(Net::HTTPSuccess) ? res.body : nil
-
-      return nil if response.nil?
-
-      if use_decryption?
-        parsed_decrypted_response
-      else
-        parsed_plain_text_response
-      end
-    rescue StandardError
-      nil
+      http
     end
 
-    def fetch!
-      fetch
-
-      raise FeatureFetchError if response.nil?
-      raise FeatureParseError if features_json.nil? || features_json.empty?
-
-      features_json
-    end
-
-    private
-
-    attr_reader :response
-
-    # nil has to be resolved before any comparison: it would mean "wait forever"
-    # if it reached Net::HTTP, and [nil, 1].max raises rather than returning 1.
-    # Spelled out rather than using [seconds, MIN_TIMEOUT].max because Array#max
-    # is typed as nilable, which the type check rejects.
     # nil has to be resolved before any comparison: it would mean "wait forever" if it reached
     # Net::HTTP. Everything else is accepted as given, including fractions - Net::HTTP takes them,
     # and half a second is reasonable against a proxy on the same network. Zero and negatives are
@@ -100,27 +105,34 @@ module Growthbook
       !decryption_key.nil?
     end
 
-    def parsed_plain_text_response
-      parsed = parsed_response
+    def parsed_plain_text_response(body)
+      parsed = parsed_response(body)
       return nil if parsed.nil?
 
+      features = parsed['features']
+      return nil unless features.is_a?(Hash)
+
       @saved_groups_json = parsed['savedGroups'] || {}
-      @features_json = parsed['features']
+      @features_json = features
     rescue StandardError
       nil
     end
 
-    def parsed_decrypted_response
+    def parsed_decrypted_response(body)
       k = decryption_key
       return nil if k.nil?
 
-      parsed = parsed_response
+      parsed = parsed_response(body)
       return nil if parsed.nil?
 
-      @saved_groups_json = decrypted_saved_groups(parsed, k)
-
       decrypted_str = Growthbook::DecryptionUtil.decrypt(parsed['encryptedFeatures'], key: k)
-      @features_json = JSON.parse(decrypted_str) unless decrypted_str.nil?
+      return nil if decrypted_str.nil?
+
+      features = JSON.parse(decrypted_str)
+      return nil unless features.is_a?(Hash)
+
+      @saved_groups_json = decrypted_saved_groups(parsed, k)
+      @features_json = features
     rescue StandardError
       nil
     end
@@ -134,11 +146,8 @@ module Growthbook
       parsed['savedGroups'] || {}
     end
 
-    def parsed_response
-      res = response
-      return {} if res.nil?
-
-      JSON.parse(res)
+    def parsed_response(body)
+      JSON.parse(body)
     rescue StandardError
       {}
     end
