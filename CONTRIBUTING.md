@@ -4,7 +4,13 @@ We welcome all contributions!
 
 ## Requirements
 
--   Ruby version 3.2+ (CI runs against 3.2, 3.3 and 3.4)
+-   Ruby version 3.2+ for development (CI runs against 3.2, 3.3 and 3.4)
+
+The gem itself still supports Ruby 2.5. CI tests it with `gemfiles/ruby25.gemfile`, which
+installs only the test dependencies. To run the suite on 2.5 locally:
+
+    BUNDLE_GEMFILE=gemfiles/ruby25.gemfile bundle install
+    BUNDLE_GEMFILE=gemfiles/ruby25.gemfile bundle exec rspec
 
 ## Rake tasks
 
