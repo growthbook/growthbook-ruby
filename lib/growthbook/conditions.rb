@@ -247,8 +247,7 @@ module Growthbook
 
     def self.get_type(attribute_value)
       return 'string' if attribute_value.is_a? String
-      return 'number' if attribute_value.is_a? Integer
-      return 'number' if attribute_value.is_a? Float
+      return 'number' if number?(attribute_value)
       return 'boolean' if [true, false].include?(attribute_value)
       return 'array' if attribute_value.is_a? Array
       return 'null' if attribute_value.nil?
@@ -335,8 +334,9 @@ module Growthbook
       (number?(val1) && number?(val2)) || (val1.is_a?(String) && val2.is_a?(String))
     end
 
+    # Any real number (Integer, Float, BigDecimal, Rational), not Complex
     def self.number?(value)
-      value.is_a?(Integer) || value.is_a?(Float)
+      value.is_a?(Numeric) && value.real?
     end
 
     # On a type mismatch $vne matches and every other version operator fails
