@@ -275,7 +275,15 @@ module Growthbook
         end
       end
 
-      current
+      stringify_symbols(current)
+    end
+
+    # JS has no Symbol type, so a Ruby Symbol attribute (plan: :pro) is the string it names
+    def self.stringify_symbols(value)
+      return value.to_s if value.is_a?(Symbol)
+      return value.map { |el| el.is_a?(Symbol) ? el.to_s : el } if value.is_a?(Array)
+
+      value
     end
 
     def self.eval_condition_value(condition_value, attribute_value, ctx, insensitive: false)
