@@ -302,10 +302,11 @@ module Growthbook
 
     # Serializes like JavaScript's JSON.stringify, which writes 1.0 as "1" and -0.0 as "0"
     def self.js_json(value)
+      return value.to_f.finite? ? Util.js_number_to_s(value) : 'null' if number?(value)
+
       case value
       when Hash then "{#{value.map { |k, v| "#{k.to_s.to_json}:#{js_json(v)}" }.join(',')}}"
       when Array then "[#{value.map { |v| js_json(v) }.join(',')}]"
-      when Integer, Float then value.to_f.finite? ? Util.js_number_to_s(value) : 'null'
       else value.to_json
       end
     end

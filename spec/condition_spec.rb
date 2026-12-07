@@ -99,6 +99,8 @@ describe 'conditions' do
         expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$eq' => 150.5 } })).to be(true)
         expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$ne' => 150.5 } })).to be(false)
         expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$type' => 'number' } })).to be(true)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => [value] }, { 'a' => [150.5] })).to be(true)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$in' => [150.5] } })).to be(true)
       end
     end
   end
