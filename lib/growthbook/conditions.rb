@@ -247,8 +247,7 @@ module Growthbook
 
     def self.get_type(attribute_value)
       return 'string' if attribute_value.is_a? String
-      return 'number' if attribute_value.is_a? Integer
-      return 'number' if attribute_value.is_a? Float
+      return 'number' if number?(attribute_value)
       return 'boolean' if [true, false].include?(attribute_value)
       return 'array' if attribute_value.is_a? Array
       return 'null' if attribute_value.nil?
@@ -303,10 +302,11 @@ module Growthbook
 
     # Serializes like JavaScript's JSON.stringify, which writes 1.0 as "1" and -0.0 as "0"
     def self.js_json(value)
+      return value.to_f.finite? ? Util.js_number_to_s(value) : 'null' if number?(value)
+
       case value
       when Hash then "{#{value.map { |k, v| "#{k.to_s.to_json}:#{js_json(v)}" }.join(',')}}"
       when Array then "[#{value.map { |v| js_json(v) }.join(',')}]"
-      when Integer, Float then value.to_f.finite? ? Util.js_number_to_s(value) : 'null'
       else value.to_json
       end
     end
@@ -335,8 +335,9 @@ module Growthbook
       (number?(val1) && number?(val2)) || (val1.is_a?(String) && val2.is_a?(String))
     end
 
+    # Any real number (Integer, Float, BigDecimal, Rational), not Complex
     def self.number?(value)
-      value.is_a?(Integer) || value.is_a?(Float)
+      value.is_a?(Numeric) && value.real?
     end
 
     # On a type mismatch $vne matches and every other version operator fails
