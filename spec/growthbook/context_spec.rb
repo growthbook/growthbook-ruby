@@ -268,6 +268,20 @@ describe Growthbook::Context do
         expect(context.features['feature'].to_json['defaultValue']).to be(true)
       end
 
+      context 'when options use string keys' do
+        subject(:context) do
+          described_class.new(
+            'encrypted_features' => 'm5ylFM6ndyOJA2OPadubkw==.Uu7ViqgKEt/dWvCyhI46q088PkAEJbnXKf3KPZjf9IEQQ+A8fojNoxw4wIbPX3aj',
+            'decryption_key' => 'Zvwv/+uhpFDznZ6SX28Yjg==',
+            'attributes' => {}
+          )
+        end
+
+        it 'decrypts the payload' do
+          expect(context.features['feature'].to_json['defaultValue']).to be(true)
+        end
+      end
+
       context 'when decryption fails' do
         # uses "Broken JSON" test
         subject(:context) do
