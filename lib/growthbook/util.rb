@@ -110,8 +110,11 @@ module Growthbook
       return nil if url == '' || id.nil?
 
       # Parse out the query string
-      parsed = URI(url)
-      parsed_query = parsed.query
+      parsed_query = begin
+        URI(url).query
+      rescue URI::Error
+        nil
+      end
       return nil if parsed_query.nil?
 
       qs = URI.decode_www_form(parsed_query)

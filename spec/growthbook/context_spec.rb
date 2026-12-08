@@ -113,6 +113,18 @@ describe Growthbook::Context do
     end
   end
 
+  describe 'unparseable url' do
+    it 'evaluates without a querystring override instead of raising' do
+      gb = described_class.new(
+        url: 'http://example.com/search?q=café',
+        attributes: { id: '1' },
+        features: { feature: { defaultValue: 0, rules: [{ variations: [1, 2] }] } }
+      )
+
+      expect(gb.feature_value(:feature)).to eq(1).or eq(2)
+    end
+  end
+
   describe 'feature usage callback' do
     let(:on_feature_usage) { double }
 
