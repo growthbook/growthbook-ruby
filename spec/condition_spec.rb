@@ -116,4 +116,14 @@ describe 'conditions' do
       end
     end
   end
+
+  context 'with a Symbol attribute' do
+    it 'matches like the String it names' do
+      expect(Growthbook::Conditions.eval_condition({ 'plan' => :pro }, { 'plan' => { '$in' => ['pro'] } })).to be(true)
+      expect(Growthbook::Conditions.eval_condition({ 'plan' => :pro }, { 'plan' => { '$regex' => '^pr' } })).to be(true)
+      expect(Growthbook::Conditions.eval_condition({ 'plan' => :pro }, { 'plan' => 'pro' })).to be(true)
+      expect(Growthbook::Conditions.eval_condition({ 'plan' => :pro }, { 'plan' => { '$type' => 'string' } })).to be(true)
+      expect(Growthbook::Conditions.eval_condition({ 'plans' => %i[free pro] }, { 'plans' => { '$in' => ['pro'] } })).to be(true)
+    end
+  end
 end
