@@ -272,8 +272,8 @@ describe Growthbook::Context do
         subject(:context) do
           described_class.new(
             'encrypted_features' => 'm5ylFM6ndyOJA2OPadubkw==.Uu7ViqgKEt/dWvCyhI46q088PkAEJbnXKf3KPZjf9IEQQ+A8fojNoxw4wIbPX3aj',
-            'decryption_key' => 'Zvwv/+uhpFDznZ6SX28Yjg==',
-            'attributes' => {}
+            'decryption_key'     => 'Zvwv/+uhpFDznZ6SX28Yjg==',
+            'attributes'         => {}
           )
         end
 
