@@ -109,21 +109,15 @@ module Growthbook
       # Skip if url is empty
       return nil if url == '' || id.nil?
 
-      # Parse out the query string
-      parsed_query = begin
-        URI(url).query
-      rescue URI::Error
-        nil
-      end
-      return nil if parsed_query.nil?
+      # Parse out the query string without URI parsing (mirrors the JS SDK)
+      query = url.split('?', 2)[1]
+      return nil if query.nil?
 
-      qs = URI.decode_www_form(parsed_query)
+      query = query.sub(/#.*/, '')
+      pair = query.split('&').map { |kv| kv.split('=', 2) }.find { |k, _| k == id }
+      return nil if pair.nil?
 
-      # Look for `id` in the querystring and get the value
-      vals = qs.assoc(id)
-      return nil unless vals
-
-      val = vals.last
+      val = pair[1]
       return nil unless val
 
       # Parse the value as an integer
