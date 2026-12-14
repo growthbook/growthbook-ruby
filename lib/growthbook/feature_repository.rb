@@ -128,20 +128,19 @@ module Growthbook
     # Doesn't re-check sse_supported?, so a forked child restarts the stream its parent ran.
     # Callers hold @sse_lock.
     def start_streaming(streaming_host, headers, on_update)
-      url = streaming_url(streaming_host)
-      @sse_restart = -> { start_streaming(streaming_host, headers, on_update) }
-      @sse_pid = Process.pid
-      register_at_exit
-
-      @sse_client ||= Growthbook::SSEClient.new(
-        url: url,
+      # Built before any state is kept, so a bad URL raises here and not again in every forked child
+      client = @sse_client ||= Growthbook::SSEClient.new(
+        url: streaming_url(streaming_host),
         headers: headers,
         on_event: ->(event) { handle_sse_event(event, on_update) },
         # Events are not replayed, so fetch whatever changed while there was no stream: since the
         # last fetch the first time (or, in a forked child, since the fork), since the drop after that
         on_connect: -> { handle_sse_event({ type: 'features-updated', data: '' }, on_update) }
       )
-      @sse_client.start
+      @sse_restart = -> { start_streaming(streaming_host, headers, on_update) }
+      @sse_pid = Process.pid
+      register_at_exit
+      client.start
     end
 
     # After a fork (Puma, Unicorn) the stream thread lives on only in the parent, so a
@@ -153,10 +152,13 @@ module Growthbook
       @sse_lock.synchronize { restart_stream unless @sse_pid == Process.pid }
     end
 
+    # Runs inside a read, so a failure is reported rather than raised: the features stay readable
     def restart_stream
       @sse_pid = Process.pid
       @sse_client = nil
       @sse_restart&.call
+    rescue StandardError => e
+      warn("GrowthBook SSE: could not restart the stream after fork: #{e.class}: #{e.message}")
     end
 
     # Closes the stream when the process exits instead of letting the socket drop

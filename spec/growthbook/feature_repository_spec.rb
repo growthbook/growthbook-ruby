@@ -549,6 +549,38 @@ RSpec.describe Growthbook::FeatureRepository do
       expect { repo.start_auto_refresh }.to raise_error(ArgumentError, %r{api/features})
     end
 
+    context 'when the stream cannot be set up' do
+      before do
+        stub_features('{"features":{"banner":{"defaultValue":1}}}')
+        repo.fetch
+      end
+
+      it 'raises and keeps serving the fetched features' do
+        expect { repo.start_auto_refresh(streaming_host: 'stream.example.com') }.to raise_error(ArgumentError, /no host/)
+
+        expect(repo.features_json).to eq({ 'banner' => { 'defaultValue' => 1 } })
+        expect(repo.auto_refreshing?).to be(false)
+      end
+
+      it 'does not make a forked child raise when it reads features' do
+        expect { repo.start_auto_refresh(streaming_host: 'stream.example.com') }.to raise_error(ArgumentError)
+        # As seen by a worker forked after the failed start
+        repo.instance_variable_set(:@sse_pid, Process.pid + 1)
+
+        expect(repo.features_json).to eq({ 'banner' => { 'defaultValue' => 1 } })
+      end
+
+      it 'can be started again with a valid host' do
+        stub_request(:get, 'https://stream.example.com/sub/sdk-abc123').to_return(status: 200, body: features_event)
+        expect { repo.start_auto_refresh(streaming_host: 'stream.example.com') }.to raise_error(ArgumentError)
+
+        expect(repo.start_auto_refresh(streaming_host: 'https://stream.example.com', on_update: on_update)).to be(true)
+        wait_until { updates.any? }
+
+        expect(updates).not_to be_empty
+      end
+    end
+
     it 'stops streaming' do
       stub_features('{"features":{}}')
       stub_request(:get, stream_url).to_return(status: 200, body: '')
@@ -612,6 +644,14 @@ RSpec.describe Growthbook::FeatureRepository do
       Array.new(8) { Thread.new { repo.features_json } }.each(&:join)
 
       expect(starts.size).to eq(1)
+    end
+
+    it 'warns instead of raising from a read when the restart fails' do
+      repo = described_class.new(endpoint: 'https://cdn.growthbook.io/api/features/sdk-race', decryption_key: nil)
+      repo.instance_variable_set(:@sse_pid, Process.pid + 1)
+      repo.instance_variable_set(:@sse_restart, -> { raise ThreadError, "can't create Thread" })
+
+      expect { expect(repo.features_json).to eq({}) }.to output(/could not restart.*ThreadError/).to_stderr
     end
   end
 
