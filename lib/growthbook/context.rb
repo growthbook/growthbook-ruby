@@ -128,7 +128,11 @@ module Growthbook
 
       self.interleavings = interleave_options[:interleavings]
       encrypted_interleavings = interleave_options[:encrypted_interleavings]
-      self.interleavings = decrypted_interleavings(encrypted_interleavings, decryption_key) if encrypted_interleavings
+      if encrypted_interleavings
+        # Undecryptable interleavings leave the plain ones, as FeatureRepository does
+        decrypted = decrypted_interleavings(encrypted_interleavings, decryption_key)
+        self.interleavings = decrypted unless decrypted.nil?
+      end
       @using_derived_sticky_bucket_attributes = !@sticky_bucket_identifier_attributes
       self.attributes = attributes
       self.remote_group_ids = remote_group_ids
@@ -259,14 +263,15 @@ module Growthbook
     #   can be used, e.g. before the experiment starts or after it stops
     # @param ranking_id [String, nil] One id per query or impression. It seeds the
     #   draft, so reusing it (e.g. across pages) replays the same list. Defaults to a UUID
-    # @param enabled [Boolean] false skips interleaving for this call, e.g. for a
-    #   sort the user picked, and serves the first ranker's list
+    # @param enabled [Boolean, nil] false skips interleaving for this call, e.g. for a
+    #   sort the user picked, and serves the first ranker's list. nil is like true.
     # @param max_items [Integer, nil] Caps the returned list
     # @param get_item_id [#call, nil] Returns an item's id. Defaults to the item
     #   itself for strings and numbers, then `item['id']`, `item[:id]` or `item.id`
     # @param parallel [Boolean] Fetch the second ranker's list on its own thread
     #   while the first is fetched. Off by default: the block then runs on another
-    #   thread, e.g. with its own database connection and without request-local state
+    #   thread, e.g. with its own database connection and without request-local state.
+    #   When the first ranker raises, or the call is interrupted, the second thread is killed.
     # @yieldparam config [Object] A ranker's config, as authored in GrowthBook
     # @yieldreturn [Array] That ranker's list, in order
     # @return [Growthbook::InterleaveResult]
@@ -703,14 +708,17 @@ module Growthbook
       nil
     end
 
+    # The decrypted interleavings, or nil with a warning when they don't decrypt to an object
     def decrypted_interleavings(encrypted, decryption_key)
       decrypted = DecryptionUtil.decrypt(encrypted, key: decryption_key)
-      return {} if decrypted.nil?
+      interleavings = decrypted.nil? ? nil : JSON.parse(decrypted)
+      return interleavings if interleavings.is_a?(Hash)
 
-      JSON.parse(decrypted)
+      warn('GrowthBook: could not decrypt the interleavings, check the decryption key')
+      nil
     rescue StandardError
-      warn('GrowthBook: could not decrypt the interleavings')
-      {}
+      warn('GrowthBook: could not decrypt the interleavings, check the decryption key')
+      nil
     end
 
     def _derive_sticky_bucket_identifier_attributes

@@ -97,7 +97,7 @@ module Growthbook
     def feature_value: (String | Symbol key, ?untyped? fallback) -> untyped
 
     # Merges an interleaving experiment's two rankers' lists with team-draft interleaving
-    def interleave: (key: String | Symbol, fallback_config: untyped, ?ranking_id: String?, ?enabled: bool, ?max_items: Integer?, ?get_item_id: _ItemId?, ?parallel: bool) { (untyped config) -> untyped } -> InterleaveResult
+    def interleave: (key: String | Symbol, fallback_config: untyped, ?ranking_id: String?, ?enabled: bool?, ?max_items: Integer?, ?get_item_id: _ItemId?, ?parallel: bool) { (untyped config) -> untyped } -> InterleaveResult
 
     # The rankers of every interleaving experiment in the payload
     def interleave_rankers: () -> Hash[String, Array[InterleaveRanker]]
@@ -144,7 +144,7 @@ module Growthbook
 
     def decrypted_features_from_options: (Hash[Symbol, untyped] options) -> Hash[String, untyped]?
 
-    def decrypted_interleavings: (untyped encrypted, untyped decryption_key) -> Hash[String, untyped]
+    def decrypted_interleavings: (untyped encrypted, untyped decryption_key) -> Hash[String, untyped]?
 
     def track_feature_usage: (String, FeatureResult) -> void
   end

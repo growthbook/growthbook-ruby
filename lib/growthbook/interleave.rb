@@ -47,9 +47,11 @@ module Growthbook
       scalar_id?(id) ? format_id(id) : ''
     end
 
-    # @return [String] A string, symbol or number written as an id, like JavaScript's String()
+    # @return [String] A string, symbol or number written as an id. A Float is
+    #   written like JavaScript's String(), and an Integer exactly, so 64-bit ids
+    #   don't lose digits.
     def self.format_id(id)
-      return Growthbook::Util.js_number_to_s(id) if id.is_a?(Integer) || id.is_a?(Float)
+      return Growthbook::Util.js_number_to_s(id) if id.is_a?(Float)
 
       id.to_s
     end
@@ -228,7 +230,7 @@ module Growthbook
         @variations = Interleave.variations_of(definition)
 
         # QA mode and a disabled context stop experiments
-        return serve(@variations.empty? ? nil : 0, :disabled) if !@enabled || !@context.enabled || @context.qa_mode
+        return serve(@variations.empty? ? nil : 0, :disabled) if @enabled == false || !@context.enabled || @context.qa_mode
         return serve(nil, :no_experiment) unless @variations.length == 2
 
         flag = @context.eval_feature(FEATURE_PREFIX + @key).value
@@ -346,14 +348,20 @@ module Growthbook
       end
 
       def fetch_in_parallel(control, treatment)
-        thread = Thread.new { settle(treatment) }
-        thread.report_on_exception = false
+        thread = Thread.new do
+          Thread.current.report_on_exception = false
+          settle(treatment)
+        end
+        finished = false
         begin
           first = list_for(control)
+          finished = true
         ensure
-          # Also waited for when the first ranker raises, so no call outlives this one
-          second, error = thread.value
+          # Nothing is served without the first list, so the second ranker is
+          # stopped rather than waited for, e.g. past a Timeout
+          thread.kill unless finished
         end
+        second, error = thread.value
         [[first, second || []], error]
       end
 

@@ -10,6 +10,11 @@ require 'json'
 interleave_cases = JSON.parse(File.read(File.join(__dir__, 'interleave_cases.json')))
 
 describe 'interleave cases' do
+  # The sections below are the only ones run, so a new one must be added here
+  it 'runs every section of interleave_cases.json' do
+    expect(interleave_cases.keys).to contain_exactly('interleave', 'teamDraft', 'reducePayload')
+  end
+
   describe 'teamDraft' do
     ranker_keys = %w[A B]
 

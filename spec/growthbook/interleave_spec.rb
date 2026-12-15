@@ -3,6 +3,7 @@
 require_relative '../spec_helper'
 require 'growthbook'
 require 'json'
+require 'timeout'
 
 RSpec.describe 'Growthbook::Context#interleave' do
   let(:features) do
@@ -103,6 +104,10 @@ RSpec.describe 'Growthbook::Context#interleave' do
       expect([res.reason, res.variation, res.result]).to eq([:disabled, 'popular', lists['popular']])
     end
 
+    it 'interleaves when enabled is nil' do
+      expect(interleave(enabled: nil).in_experiment?).to be(true)
+    end
+
     it 'is :disabled in QA mode' do
       context.qa_mode = true
 
@@ -186,6 +191,15 @@ RSpec.describe 'Growthbook::Context#interleave' do
       expect(exposures[0]['items'].map { |i| i['itemId'] }.sort).to eq(%w[1 2])
     end
 
+    it 'writes integer ids exactly, so 64-bit ids stay distinct' do
+      big = 2**53
+      lists.replace('popular' => [big, big + 1], 'buyers' => [big + 1, big])
+
+      expect(interleave.result).to contain_exactly(big, big + 1)
+      expect(exposures[0]['items'].map { |i| i['itemId'] }).to contain_exactly('9007199254740992', '9007199254740993')
+      expect(Growthbook::Interleave.default_item_id({ 'id' => big + 1 })).to eq('9007199254740993')
+    end
+
     it 'has no default id for other values' do
       expect([true, nil, [1], { 'id' => { 'x' => 1 } }, Object.new].map { |v| Growthbook::Interleave.default_item_id(v) }).to all(eq(''))
     end
@@ -237,18 +251,41 @@ RSpec.describe 'Growthbook::Context#interleave' do
       expect(res.reason).to eq(:ranker_failed)
     end
 
-    it 'waits for the second ranker when the first raises' do
+    it 'stops the second ranker instead of waiting when the first raises' do
       finished = false
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       expect do
         interleave(parallel: true) do |config|
           raise IOError if config['list'] == 'popular'
 
-          sleep 0.05
+          sleep 1
           finished = true
           []
         end
       end.to raise_error(IOError)
-      expect(finished).to be(true)
+
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 0.5
+      expect(finished).to be(false)
+    end
+
+    it 'does not outlast a timeout around the call' do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      expect do
+        Timeout.timeout(0.1) do
+          interleave(parallel: true) do |_config|
+            sleep 1
+            []
+          end
+        end
+      end.to raise_error(Timeout::Error)
+
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 0.5
+    end
+
+    it 'prints nothing extra when the second ranker raises a non-StandardError' do
+      expect do
+        expect { interleave(parallel: true) { |config| config['list'] == 'buyers' ? raise(NotImplementedError) : [] } }.to raise_error(NotImplementedError)
+      end.not_to output.to_stderr
     end
   end
 
@@ -356,10 +393,28 @@ RSpec.describe 'Growthbook::Context#interleave' do
       expect(ctx.interleavings).to eq({})
     end
 
-    it 'gives no interleavings when they do not decrypt' do
-      ctx = Growthbook::Context.new(features: features, decryption_key: decryption_key, encrypted_interleavings: 'bad')
+    it 'warns and gives no interleavings when they do not decrypt' do
+      ctx = nil
+      expect do
+        ctx = Growthbook::Context.new(features: features, decryption_key: decryption_key, encrypted_interleavings: 'bad')
+      end.to output(/check the decryption key/).to_stderr
 
       expect(ctx.interleavings).to eq({})
+    end
+
+    it 'warns without a decryption key' do
+      expect do
+        Growthbook::Context.new(features: features, encrypted_interleavings: encrypt(JSON.generate(interleavings)))
+      end.to output(/check the decryption key/).to_stderr
+    end
+
+    it 'keeps the plain interleavings when the encrypted ones do not decrypt' do
+      ctx = nil
+      expect do
+        ctx = Growthbook::Context.new(features: features, interleavings: interleavings, decryption_key: decryption_key, encrypted_interleavings: encrypt('[1]'))
+      end.to output(/could not decrypt/).to_stderr
+
+      expect(ctx.interleavings).to eq(interleavings)
     end
 
     describe Growthbook::FeatureRepository do

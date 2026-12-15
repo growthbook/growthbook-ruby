@@ -62,7 +62,7 @@ module Growthbook
       @key: String
       @fallback_config: untyped
       @ranking_id: String
-      @enabled: bool
+      @enabled: bool?
       @max_items: Integer?
       @get_item_id: Context::_ItemId?
       @parallel: bool
@@ -71,7 +71,7 @@ module Growthbook
 
       self.@warned_no_consumer: bool?
 
-      def initialize: (Context context, key: String, fallback_config: untyped, ranking_id: String?, enabled: bool, max_items: Integer?, get_item_id: Context::_ItemId?, parallel: bool, get_list: Context::_GetList) -> void
+      def initialize: (Context context, key: String, fallback_config: untyped, ranking_id: String?, enabled: bool?, max_items: Integer?, get_item_id: Context::_ItemId?, parallel: bool, get_list: Context::_GetList) -> void
 
       def call: () -> InterleaveResult
 
