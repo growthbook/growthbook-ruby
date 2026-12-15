@@ -20,6 +20,10 @@ module Growthbook
     # @return [Growthbook::FeatureUsageCallback] An object that responds to `on_feature_usage(String, Growthbook::FeatureResult)`
     attr_accessor :on_feature_usage
 
+    # @return [Growthbook::InterleaveExposureCallback, #call, nil] Called once per interleaved list
+    #   with the exposure Hash, see #interleave
+    attr_accessor :on_interleave_exposure
+
     # @return [Hash] Map of user attributes that are used to assign variations
     attr_reader :attributes
 
@@ -37,6 +41,9 @@ module Growthbook
 
     # @return [Hash[String, Array]] Saved groups, used by the $inGroup/$notInGroup operators
     attr_reader :saved_groups
+
+    # @return [Hash[String, Hash]] Interleaving experiment definitions, keyed by experiment key
+    attr_reader :interleavings
 
     # @return [Array<String>, nil] The remote saved groups the user is in, resolved by the app.
     #   nil means unresolved, which is not the same as no groups: rules using remote
@@ -68,11 +75,14 @@ module Growthbook
       @impressions = {}
       @sticky_bucket_assignment_docs = {}
       @saved_groups = {}
+      @interleavings = {}
       @remote_group_ids = nil
 
       features = {}
       attributes = {}
       remote_group_ids = nil
+      decryption_key = nil
+      interleave_options = {}
 
       options.transform_keys(&:to_sym).each do |key, value|
         case key
@@ -83,7 +93,7 @@ module Growthbook
         when :url
           @url = value
         when :decryption_key
-          nil
+          decryption_key = value
         when :encrypted_features
           decrypted = decrypted_features_from_options(options)
           features = decrypted unless decrypted.nil?
@@ -99,6 +109,10 @@ module Growthbook
           @listener = value
         when :on_feature_usage
           @on_feature_usage = value
+        when :on_interleave_exposure
+          @on_interleave_exposure = value
+        when :interleavings, :encrypted_interleavings
+          interleave_options[key] = value
         when :sticky_bucket_service
           @sticky_bucket_service = value
         when :sticky_bucket_identifier_attributes
@@ -112,6 +126,9 @@ module Growthbook
         end
       end
 
+      self.interleavings = interleave_options[:interleavings]
+      encrypted_interleavings = interleave_options[:encrypted_interleavings]
+      self.interleavings = decrypted_interleavings(encrypted_interleavings, decryption_key) if encrypted_interleavings
       @using_derived_sticky_bucket_attributes = !@sticky_bucket_identifier_attributes
       self.attributes = attributes
       self.remote_group_ids = remote_group_ids
@@ -157,6 +174,11 @@ module Growthbook
 
     def saved_groups=(saved_groups)
       @saved_groups = saved_groups || {}
+    end
+
+    # @param interleavings [Hash, nil] The payload's `interleavings` section
+    def interleavings=(interleavings)
+      @interleavings = interleavings.is_a?(Hash) ? Growthbook::Interleave.stringify(interleavings) : {}
     end
 
     # Looks up the user's remote saved groups with resolver and sets them as
@@ -220,6 +242,67 @@ module Growthbook
 
     def off?(key)
       eval_feature(key).off
+    end
+
+    # Merges the lists of an interleaving experiment's two rankers into one with
+    # team-draft interleaving, and reports the impression to #on_interleave_exposure.
+    # The same payload and ranking_id always give the same list.
+    #
+    # The list is not interleaved, and nothing is reported, when the experiment
+    # isn't in the payload, its targeting excludes the user, the user has no
+    # value for its hash attribute, the context is disabled or in QA mode, the
+    # second ranker raises or an item has no id. One ranker's list is served
+    # then, and the result's reason says why.
+    #
+    # @param key [String] The interleaving experiment's key
+    # @param fallback_config [Object] Passed to the block when no ranker's config
+    #   can be used, e.g. before the experiment starts or after it stops
+    # @param ranking_id [String, nil] One id per query or impression. It seeds the
+    #   draft, so reusing it (e.g. across pages) replays the same list. Defaults to a UUID
+    # @param enabled [Boolean] false skips interleaving for this call, e.g. for a
+    #   sort the user picked, and serves the first ranker's list
+    # @param max_items [Integer, nil] Caps the returned list
+    # @param get_item_id [#call, nil] Returns an item's id. Defaults to the item
+    #   itself for strings and numbers, then `item['id']`, `item[:id]` or `item.id`
+    # @param parallel [Boolean] Fetch the second ranker's list on its own thread
+    #   while the first is fetched. Off by default: the block then runs on another
+    #   thread, e.g. with its own database connection and without request-local state
+    # @yieldparam config [Object] A ranker's config, as authored in GrowthBook
+    # @yieldreturn [Array] That ranker's list, in order
+    # @return [Growthbook::InterleaveResult]
+    # @raise [StandardError] What the block raised for the list being served
+    def interleave(key:, fallback_config:, ranking_id: nil, enabled: true, max_items: nil, get_item_id: nil, parallel: false, &get_list)
+      raise ArgumentError, 'interleave needs a block that returns a ranker\'s list' unless get_list
+
+      Growthbook::Interleave::Runner.new(
+        self,
+        key: key.to_s,
+        fallback_config: fallback_config,
+        ranking_id: ranking_id,
+        enabled: enabled,
+        max_items: max_items,
+        get_item_id: get_item_id,
+        parallel: parallel,
+        get_list: get_list
+      ).call
+    end
+
+    # The rankers of every interleaving experiment in the payload, control first.
+    # For pre-computing rankings in a background job: nothing is evaluated or
+    # reported. An experiment without exactly two rankers, or without its
+    # `$interleave:` feature, is left out.
+    #
+    # @return [Hash[String, Array<Growthbook::InterleaveRanker>]]
+    def interleave_rankers
+      Growthbook::Interleave.rankers(@interleavings, @features)
+    end
+
+    # The rankers of one interleaving experiment, as #interleave_rankers gives them.
+    #
+    # @param key [String]
+    # @return [Array<Growthbook::InterleaveRanker>] Empty when the experiment can't be interleaved
+    def interleave_rankers_for_key(key)
+      Growthbook::Interleave.rankers_for_key(@interleavings, @features, key.to_s)
     end
 
     def feature_value(key, fallback = nil)
@@ -618,6 +701,16 @@ module Growthbook
       JSON.parse(decrypted_features)
     rescue StandardError
       nil
+    end
+
+    def decrypted_interleavings(encrypted, decryption_key)
+      decrypted = DecryptionUtil.decrypt(encrypted, key: decryption_key)
+      return {} if decrypted.nil?
+
+      JSON.parse(decrypted)
+    rescue StandardError
+      warn('GrowthBook: could not decrypt the interleavings')
+      {}
     end
 
     def _derive_sticky_bucket_identifier_attributes

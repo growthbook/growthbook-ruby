@@ -1,0 +1,21 @@
+module Growthbook
+  # The outcome of Context#interleave
+  class InterleaveResult
+    attr_reader result: Array[untyped]
+    attr_reader variation: String?
+    attr_reader reason: Symbol?
+    attr_reader ranking_id: String
+    attr_reader tracking_props: Hash[String, String]
+
+    @in_experiment: bool
+
+    def initialize: (result: Array[untyped], in_experiment: bool, ranking_id: String, ?variation: String?, ?reason: Symbol?, ?tracking_props: Hash[String, String]) -> void
+
+    def in_experiment?: () -> bool
+
+    def in_experiment: () -> bool
+
+    # The properties to log with an engagement event on one item of the list
+    def event_properties: (String | Symbol item_id) -> Hash[String, String]
+  end
+end

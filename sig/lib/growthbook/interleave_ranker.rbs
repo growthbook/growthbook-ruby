@@ -1,0 +1,15 @@
+module Growthbook
+  # One ranker of an interleaving experiment
+  class InterleaveRanker
+    attr_reader key: String
+    attr_reader config: untyped
+
+    def initialize: (String key, untyped config) -> void
+
+    def ==: (untyped other) -> bool
+
+    def eql?: (untyped other) -> bool
+
+    def hash: () -> Integer
+  end
+end
