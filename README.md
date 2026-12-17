@@ -19,3 +19,21 @@ Install the gem:
 
 See the [official documentation](https://docs.growthbook.io/lib/ruby).
 
+## HTTP timeouts
+
+`FeatureRepository` gives up on a request after **2 seconds** by default, instead of Ruby's own 60s, so a slow or unreachable API can't hold a request thread for minutes.
+
+```ruby
+Growthbook::FeatureRepository.new(
+  endpoint: 'https://cdn.growthbook.io/api/features/sdk-abc123',
+  decryption_key: nil,
+  open_timeout: 2,  # connecting, including the TLS handshake
+  read_timeout: 2,  # each read of the response
+  write_timeout: 2  # each write of the request (Ruby 2.6+)
+)
+```
+
+> **Upgrading:** if your API regularly takes longer than 2 seconds to respond (for example a self-hosted GrowthBook building a large payload), raise `read_timeout`. A timed-out request is handled like any other network failure: `fetch` returns `nil` and `fetch!` raises `FeatureFetchError`.
+
+Timeouts must be positive numbers of seconds (fractions are fine); `nil` uses the default.
+

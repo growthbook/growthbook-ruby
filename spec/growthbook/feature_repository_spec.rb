@@ -569,4 +569,121 @@ RSpec.describe Growthbook::FeatureRepository do
       end
     end
   end
+
+  describe 'timeouts' do
+    let(:endpoint) { 'https://cdn.growthbook.io/api/features/sdk-timeout' }
+
+    it 'defaults to 2 seconds for open and read' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil)
+      expect(repo.open_timeout).to eq(2)
+      expect(repo.read_timeout).to eq(2)
+    end
+
+    it 'accepts custom timeouts' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, open_timeout: 5, read_timeout: 10)
+      expect(repo.open_timeout).to eq(5)
+      expect(repo.read_timeout).to eq(10)
+    end
+
+    it 'defaults the write timeout to 2 seconds' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil)
+
+      expect(repo.write_timeout).to eq(2)
+    end
+
+    it 'accepts a custom write timeout' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, write_timeout: 5)
+
+      expect(repo.write_timeout).to eq(5)
+    end
+
+    it 'validates the write timeout like the others' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, write_timeout: 0) }
+        .to raise_error(ArgumentError, /positive number of seconds/)
+    end
+
+    it 'accepts a sub-second timeout' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, open_timeout: 0.5, read_timeout: 0.25)
+      expect(repo.open_timeout).to eq(0.5)
+      expect(repo.read_timeout).to eq(0.25)
+    end
+
+    it 'refuses zero rather than clamping it' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, open_timeout: 0) }
+        .to raise_error(ArgumentError, /positive number of seconds/)
+    end
+
+    it 'refuses a negative timeout' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, read_timeout: -3) }
+        .to raise_error(ArgumentError, /positive number of seconds/)
+    end
+
+    it 'refuses a non-numeric timeout' do
+      expect { described_class.new(endpoint: endpoint, decryption_key: nil, read_timeout: '2') }
+        .to raise_error(ArgumentError, /positive number of seconds/)
+    end
+
+    it 'falls back to the default when a timeout is nil' do
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil, open_timeout: nil, read_timeout: nil)
+      expect(repo.open_timeout).to eq(2)
+      expect(repo.read_timeout).to eq(2)
+    end
+
+    it 'returns nil when the request times out' do
+      stub_request(:get, endpoint).to_timeout
+      repo = described_class.new(endpoint: endpoint, decryption_key: nil)
+      expect(repo.fetch).to be_nil
+    end
+
+    context 'when fetching' do
+      let(:clients) { [] }
+
+      before do
+        stub_request(:get, endpoint).to_return(status: 200, body: '{"features": {"flag": {"defaultValue": true}}}')
+        allow(Net::HTTP).to receive(:new).and_wrap_original do |new, *args|
+          new.call(*args).tap { |http| clients << http }
+        end
+      end
+
+      it 'applies the configured open and read timeouts to the HTTP client' do
+        repo = described_class.new(endpoint: endpoint, decryption_key: nil, open_timeout: 3, read_timeout: 4)
+
+        expect(repo.fetch).to eq('flag' => { 'defaultValue' => true })
+        expect(clients.size).to eq(1)
+        expect(clients.first.open_timeout).to eq(3)
+        expect(clients.first.read_timeout).to eq(4)
+      end
+
+      it 'applies the configured write timeout to the HTTP client' do
+        skip 'Net::HTTP has no write timeout before Ruby 2.6' unless Net::HTTP.method_defined?(:write_timeout)
+
+        repo = described_class.new(endpoint: endpoint, decryption_key: nil, write_timeout: 5)
+
+        expect(repo.fetch).to eq('flag' => { 'defaultValue' => true })
+        expect(clients.first.write_timeout).to eq(5)
+      end
+
+      it 'still fetches when Net::HTTP has no write timeout (Ruby 2.5)' do
+        allow(Net::HTTP).to receive(:new).and_wrap_original do |new, *args|
+          new.call(*args).tap do |http|
+            allow(http).to receive(:respond_to?).and_call_original
+            allow(http).to receive(:respond_to?).with(:write_timeout=).and_return(false)
+            allow(http).to receive(:write_timeout=)
+            clients << http
+          end
+        end
+
+        expect(described_class.new(endpoint: endpoint, decryption_key: nil).fetch)
+          .to eq('flag' => { 'defaultValue' => true })
+        expect(clients.first).not_to have_received(:write_timeout=)
+      end
+
+      it 'raises a FeatureFetchError from fetch! when the request times out' do
+        stub_request(:get, endpoint).to_timeout
+
+        expect { described_class.new(endpoint: endpoint, decryption_key: nil).fetch! }
+          .to raise_error(Growthbook::FeatureRepository::FeatureFetchError)
+      end
+    end
+  end
 end
