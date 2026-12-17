@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    growthbook (2.1.1)
+    growthbook (2.1.2)
       base64
       bigdecimal
 
