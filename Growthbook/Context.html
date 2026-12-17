@@ -813,7 +813,9 @@
 116
 117
 118
-119</pre>
+119
+120
+121</pre>
     </td>
     <td>
       <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 61</span>
@@ -834,7 +836,9 @@
   <span class='id identifier rubyid_attributes'>attributes</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
   <span class='id identifier rubyid_remote_group_ids'>remote_group_ids</span> <span class='op'>=</span> <span class='kw'>nil</span>
 
-  <span class='id identifier rubyid_options'>options</span><span class='period'>.</span><span class='id identifier rubyid_transform_keys'>transform_keys</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:to_sym</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_value'>value</span><span class='op'>|</span>
+  <span class='id identifier rubyid_symbolized_options'>symbolized_options</span> <span class='op'>=</span> <span class='id identifier rubyid_options'>options</span><span class='period'>.</span><span class='id identifier rubyid_transform_keys'>transform_keys</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='symbol'>:to_sym</span><span class='rparen'>)</span>
+
+  <span class='id identifier rubyid_symbolized_options'>symbolized_options</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_value'>value</span><span class='op'>|</span>
     <span class='kw'>case</span> <span class='id identifier rubyid_key'>key</span>
     <span class='kw'>when</span> <span class='symbol'>:enabled</span>
       <span class='ivar'>@enabled</span> <span class='op'>=</span> <span class='id identifier rubyid_value'>value</span>
@@ -845,7 +849,7 @@
     <span class='kw'>when</span> <span class='symbol'>:decryption_key</span>
       <span class='kw'>nil</span>
     <span class='kw'>when</span> <span class='symbol'>:encrypted_features</span>
-      <span class='id identifier rubyid_decrypted'>decrypted</span> <span class='op'>=</span> <span class='id identifier rubyid_decrypted_features_from_options'>decrypted_features_from_options</span><span class='lparen'>(</span><span class='id identifier rubyid_options'>options</span><span class='rparen'>)</span>
+      <span class='id identifier rubyid_decrypted'>decrypted</span> <span class='op'>=</span> <span class='id identifier rubyid_decrypted_features_from_options'>decrypted_features_from_options</span><span class='lparen'>(</span><span class='id identifier rubyid_symbolized_options'>symbolized_options</span><span class='rparen'>)</span>
       <span class='id identifier rubyid_features'>features</span> <span class='op'>=</span> <span class='id identifier rubyid_decrypted'>decrypted</span> <span class='kw'>unless</span> <span class='id identifier rubyid_decrypted'>decrypted</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
     <span class='kw'>when</span> <span class='symbol'>:features</span>
       <span class='id identifier rubyid_features'>features</span> <span class='op'>=</span> <span class='id identifier rubyid_value'>value</span>
@@ -1933,8 +1937,6 @@ user is in. See Growthbook::RedisResolver.</p></div>
       <pre class="lines">
 
 
-175
-176
 177
 178
 179
@@ -1955,10 +1957,12 @@ user is in. See Growthbook::RedisResolver.</p></div>
 194
 195
 196
-197</pre>
+197
+198
+199</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 175</span>
+      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 177</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_add_remote_saved_groups'>add_remote_saved_groups</span><span class='lparen'>(</span><span class='id identifier rubyid_resolver'>resolver</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_saved_groups'>saved_groups</span> <span class='op'>=</span> <span class='ivar'>@saved_groups</span>
@@ -2003,13 +2007,13 @@ user is in. See Growthbook::RedisResolver.</p></div>
       <pre class="lines">
 
 
-207
-208
 209
-210</pre>
+210
+211
+212</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 207</span>
+      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 209</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_eval_feature'>eval_feature</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="RemoteSavedGroups.html" title="Growthbook::RemoteSavedGroups (module)">RemoteSavedGroups</a></span></span><span class='period'>.</span><span class='id identifier rubyid_warn_if_missing_ids'><span class='object_link'><a href="RemoteSavedGroups.html#warn_if_missing_ids-class_method" title="Growthbook::RemoteSavedGroups.warn_if_missing_ids (method)">warn_if_missing_ids</a></span></span><span class='lparen'>(</span><span class='ivar'>@attributes</span><span class='comma'>,</span> <span class='ivar'>@remote_group_ids</span><span class='comma'>,</span> <span class='ivar'>@saved_groups</span><span class='rparen'>)</span>
@@ -2035,13 +2039,13 @@ user is in. See Growthbook::RedisResolver.</p></div>
       <pre class="lines">
 
 
-225
-226
 227
-228</pre>
+228
+229
+230</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 225</span>
+      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 227</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_feature_value'>feature_value</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_fallback'>fallback</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_value'>value</span> <span class='op'>=</span> <span class='id identifier rubyid_eval_feature'>eval_feature</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_value'>value</span>
@@ -2089,12 +2093,12 @@ user is in. See Growthbook::RedisResolver.</p></div>
       <pre class="lines">
 
 
-221
-222
-223</pre>
+223
+224
+225</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 221</span>
+      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 223</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_off?'>off?</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_eval_feature'>eval_feature</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_off'>off</span>
@@ -2141,12 +2145,12 @@ user is in. See Growthbook::RedisResolver.</p></div>
       <pre class="lines">
 
 
-217
-218
-219</pre>
+219
+220
+221</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 217</span>
+      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 219</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_on?'>on?</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_eval_feature'>eval_feature</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_on'>on</span>
@@ -2171,13 +2175,13 @@ user is in. See Growthbook::RedisResolver.</p></div>
       <pre class="lines">
 
 
-212
-213
 214
-215</pre>
+215
+216
+217</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 212</span>
+      <pre class="code"><span class="info file"># File 'lib/growthbook/context.rb', line 214</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_run'>run</span><span class='lparen'>(</span><span class='id identifier rubyid_exp'>exp</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="RemoteSavedGroups.html" title="Growthbook::RemoteSavedGroups (module)">RemoteSavedGroups</a></span></span><span class='period'>.</span><span class='id identifier rubyid_warn_if_missing_ids'><span class='object_link'><a href="RemoteSavedGroups.html#warn_if_missing_ids-class_method" title="Growthbook::RemoteSavedGroups.warn_if_missing_ids (method)">warn_if_missing_ids</a></span></span><span class='lparen'>(</span><span class='ivar'>@attributes</span><span class='comma'>,</span> <span class='ivar'>@remote_group_ids</span><span class='comma'>,</span> <span class='ivar'>@saved_groups</span><span class='rparen'>)</span>
@@ -2193,7 +2197,7 @@ user is in. See Growthbook::RedisResolver.</p></div>
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 11:06:31 2026 by
+  Generated on Thu Dec 17 11:11:54 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>
