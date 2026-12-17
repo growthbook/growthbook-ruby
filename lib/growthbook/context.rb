@@ -89,16 +89,18 @@ module Growthbook
       @remote_group_ids = nil
       @tracked_feature_usage = {}
       @tracked_experiments = {}
+      @event_subscribers = []
       @destroy_callbacks = []
       @destroyed = false
 
       features = {}
       attributes = {}
       remote_group_ids = nil
+      plugins = []
 
       symbolized_options = options.transform_keys(&:to_sym)
 
-      symbolized_options.each do |key, value|
+      symbolized_options.each do |key, value| # rubocop:disable Metrics/BlockLength
         case key
         when :enabled
           @enabled = value
@@ -127,6 +129,8 @@ module Growthbook
           @event_logger = value
         when :client_key, :clientKey
           @client_key = value
+        when :plugins
+          plugins = value || []
         when :sticky_bucket_service
           @sticky_bucket_service = value
         when :sticky_bucket_identifier_attributes
@@ -144,6 +148,7 @@ module Growthbook
       self.attributes = attributes
       self.remote_group_ids = remote_group_ids
       self.features = features
+      apply_plugins(plugins)
     end
 
     def features=(features)
@@ -269,15 +274,48 @@ module Growthbook
         return
       end
 
-      unless @event_logger.respond_to?(:call)
+      # A plugin's subscription would otherwise hide that the app's own logger gets nothing
+      if !@event_logger.nil? && !@event_logger.respond_to?(:call)
+        warn('GrowthBook event logger must respond to #call')
+      elsif !event_receivers?
         warn('No event logger configured')
-        return
       end
+      return unless event_receivers?
 
-      begin
-        @event_logger.call(event_name, properties || {}, tracking_user_context)
-      rescue StandardError => e
-        warn("GrowthBook event logger raised: #{e.class}: #{e.message}")
+      emit_event(event_name, properties || {}, report_logger_errors: true)
+    end
+
+    # Internal - first-party plugins only.
+    #
+    # Subscribes to the events the event logger receives - Feature Evaluated, Experiment Viewed and
+    # #log_event - without taking the event_logger slot, which belongs to the app: a plugin that
+    # set it would replace the app's logger, and be replaced in turn by a later `event_logger=`.
+    # Subscribers get the same deduped events, called as `call(event_name, properties, user_context)`,
+    # before the event logger. Overrides are not reported, and an error raised by a subscriber is
+    # rescued and reported with a warning, as in the TS SDK. #destroy removes every subscriber, as in the TS
+    # SDK, and a context that is already destroyed ignores new ones with a warning.
+    #
+    # Subscribing a subscriber that is already subscribed (compared with ==) has no effect, and
+    # the function it returns does nothing, so it can't remove the existing subscription.
+    #
+    # @param subscriber [#call, nil] The subscriber, or pass a block
+    # @return [Proc] Call it to unsubscribe
+    def _subscribe_events(subscriber = nil, &block)
+      raise ArgumentError, 'Pass a GrowthBook event subscriber or a block, not both' if subscriber && block
+
+      receiver = subscriber || block
+      raise ArgumentError, 'GrowthBook event subscriber must respond to #call' if receiver.nil? || !receiver.respond_to?(:call)
+
+      if @destroyed
+        warn('Cannot subscribe to events of destroyed GrowthBook context')
+        return -> {}
+      end
+      return -> {} if @event_subscribers.include?(receiver)
+
+      @event_subscribers << receiver
+      lambda do
+        @event_subscribers.delete(receiver)
+        nil
       end
     end
 
@@ -303,7 +341,8 @@ module Growthbook
     # Run the #on_destroy callbacks, then release the impressions and the event dedupe history.
     #
     # Features can still be evaluated afterwards, as in the TS SDK. That evaluation still sends
-    # Feature Evaluated and Experiment Viewed to the event logger and starts a new dedupe history.
+    # Feature Evaluated and Experiment Viewed to the event logger and starts a new dedupe history,
+    # but no longer reaches plugins: their event subscriptions are removed, as in the TS SDK.
     # Only #log_event and #on_destroy are ignored, so stop using the context once it is destroyed.
     def destroy
       @destroyed = true
@@ -320,10 +359,29 @@ module Growthbook
       @impressions = {}
       @tracked_feature_usage = {}
       @tracked_experiments = {}
+      @event_subscribers = []
       nil
     end
 
     private
+
+    # Plugins run last, once the context is fully set up. The whole list is checked before any
+    # plugin runs. Like in the TS SDK, an error raised by a plugin propagates, so a broken plugin
+    # fails loudly when the context is created; the context is destroyed first, so the plugins
+    # that already ran can release what they started (threads, queues) in their on_destroy.
+    def apply_plugins(plugins)
+      raise ArgumentError, "GrowthBook plugins must be an Array, got #{plugins.class}" unless plugins.is_a?(Array)
+
+      invalid = plugins.reject { |plugin| plugin.respond_to?(:call) }
+      raise ArgumentError, "GrowthBook plugin must respond to #call, got #{invalid.first.class}" unless invalid.empty?
+
+      begin
+        plugins.each { |plugin| plugin.call(self) }
+      rescue Exception # rubocop:disable Lint/RescueException
+        destroy
+        raise
+      end
+    end
 
     def _eval_prereqs(parent_conditions, stack)
       parent_conditions.each do |parent_condition|
@@ -608,7 +666,7 @@ module Growthbook
 
     # Sent once per feature, and again only when its value changes, like the TS SDK
     def log_feature_evaluated(key, feature_result)
-      return unless @event_logger.respond_to?(:call)
+      return unless event_receivers?
 
       value = dedupe_value(feature_result.value)
       return if @tracked_feature_usage[key] == value
@@ -622,14 +680,14 @@ module Growthbook
         'ruleId'      => feature_result.source == 'defaultValue' ? '$default' : feature_result.rule_id.to_s,
         'variationId' => feature_result.experiment_result ? feature_result.experiment_result.key : ''
       }
-      invoke_callback { @event_logger.call(Growthbook::EVENT_FEATURE_EVALUATED, properties, tracking_user_context) }
+      emit_event(Growthbook::EVENT_FEATURE_EVALUATED, properties)
     end
 
     # Sent once per unit, experiment and variation, with the same parts as the TS SDK's
     # getExperimentDedupeKey. They are kept apart rather than concatenated, so different
     # assignments can't produce the same key.
     def log_experiment_viewed(experiment, result)
-      return unless @event_logger.respond_to?(:call)
+      return unless event_receivers?
 
       dedupe_key = [result.hash_attribute, result.hash_value, experiment.key, result.variation_id]
       return if experiment_tracked?(dedupe_key)
@@ -640,7 +698,41 @@ module Growthbook
         'hashAttribute' => result.hash_attribute,
         'hashValue'     => result.hash_value
       }
-      invoke_callback { @event_logger.call(Growthbook::EVENT_EXPERIMENT_VIEWED, properties, tracking_user_context) }
+      emit_event(Growthbook::EVENT_EXPERIMENT_VIEWED, properties)
+    end
+
+    def event_receivers?
+      @event_logger.respond_to?(:call) || !@event_subscribers.empty?
+    end
+
+    # The plugins' subscribers first, then the app's event logger. Every receiver but the last
+    # gets a shallow copy of the properties, so reassigning a key can't change what the next one
+    # gets. Nested values are shared, which is why the app's logger goes last: the tracking plugin
+    # serializes an event as it queues it, before the logger can touch it. This differs from the
+    # TS SDK, which calls the event logger before the Experiment Viewed subscribers.
+    #
+    # The list is copied so a receiver can unsubscribe while the event is delivered. A receiver
+    # that destroys the context stops the delivery to the remaining subscribers, not to the logger.
+    #
+    # An error raised by a subscriber is always reported, like in the TS SDK. One raised by the
+    # event logger is reported for #log_event only, and ignored during evaluation like the other
+    # callbacks (see #invoke_callback).
+    def emit_event(event_name, properties, report_logger_errors: false)
+      subscribers = @event_subscribers.dup
+      logger = @event_logger
+      logger = nil unless logger.respond_to?(:call)
+      # @type var receivers: Array[event_receiver]
+      receivers = logger ? subscribers + [logger] : subscribers
+      last = receivers.length - 1
+
+      receivers.each_with_index do |receiver, index|
+        is_logger = index >= subscribers.length
+        next if @destroyed && !is_logger
+
+        receiver.call(event_name, index == last ? properties : properties.dup, tracking_user_context)
+      rescue StandardError => e
+        warn("GrowthBook #{is_logger ? 'event logger' : 'event subscriber'} raised: #{e.class}: #{e.message}") if !is_logger || report_logger_errors
+      end
     end
 
     # Remembers the key and reports whether it was already there. A hit moves the key to the end
