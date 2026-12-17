@@ -33,6 +33,11 @@ module Growthbook
 
     @destroy_callbacks: Array[^() -> untyped]
 
+    # An event logger, or the block given to #_subscribe_events
+    type event_receiver = _EventLogger | ^(String event_name, Hash[untyped, untyped] properties, tracking_user_context user_context) -> untyped
+
+    @event_subscribers: Array[event_receiver]
+
     @destroyed: bool
 
     @tracked_feature_usage: Hash[String, String]
@@ -98,6 +103,9 @@ module Growthbook
 
     def log_event: (String event_name, ?Hash[untyped, untyped]? properties) -> void
 
+    # Internal - first-party plugins only. Receives the same events as the event logger.
+    def _subscribe_events: (?_EventLogger? subscriber) ?{ (String event_name, Hash[untyped, untyped] properties, tracking_user_context user_context) -> untyped } -> ^() -> nil
+
     # A plugin is called once with the context, at the end of #initialize
     interface _Plugin
       def call: (Context context) -> untyped
@@ -156,6 +164,10 @@ module Growthbook
     def log_feature_evaluated: (String key, FeatureResult feature_result) -> void
 
     def log_experiment_viewed: (InlineExperiment experiment, InlineExperimentResult result) -> void
+
+    def event_receivers?: () -> bool
+
+    def emit_event: (String event_name, Hash[untyped, untyped] properties, ?report_logger_errors: bool) -> void
 
     def experiment_tracked?: (Array[untyped] dedupe_key) -> bool
 
