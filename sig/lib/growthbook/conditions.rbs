@@ -66,6 +66,7 @@ module Growthbook
     def self.get_type: (untyped attribute_value) -> ("string" | "number" | "boolean" | "array" | "null" | "object")
 
     def self.get_path: (untyped attributes, String path) -> (nil | untyped)
+    def self.stringify_symbols: (untyped value) -> untyped
 
     def self.eval_condition_value: (untyped condition_value, untyped attribute_value, EvalContext ctx, ?insensitive: bool) -> bool?
 
