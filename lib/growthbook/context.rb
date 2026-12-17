@@ -74,7 +74,9 @@ module Growthbook
       attributes = {}
       remote_group_ids = nil
 
-      options.transform_keys(&:to_sym).each do |key, value|
+      symbolized_options = options.transform_keys(&:to_sym)
+
+      symbolized_options.each do |key, value|
         case key
         when :enabled
           @enabled = value
@@ -85,7 +87,7 @@ module Growthbook
         when :decryption_key
           nil
         when :encrypted_features
-          decrypted = decrypted_features_from_options(options)
+          decrypted = decrypted_features_from_options(symbolized_options)
           features = decrypted unless decrypted.nil?
         when :features
           features = value
