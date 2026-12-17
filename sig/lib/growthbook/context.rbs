@@ -143,5 +143,7 @@ module Growthbook
     def dedupe_value: (untyped value) -> String
 
     def tracking_user_context: () -> tracking_user_context
+
+    def deep_copy: (untyped value) -> untyped
   end
 end

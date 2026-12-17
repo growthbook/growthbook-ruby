@@ -208,6 +208,18 @@ describe 'Growthbook::Context event logger' do
       expect(gb.attributes['id']).to eq('user-123')
     end
 
+    it 'is a deep copy, so nested changes do not reach the context' do
+      gb.attributes = attributes.merge('company' => { 'plan' => 'pro', 'tags' => ['a'] })
+      gb.event_logger = lambda do |_name, _properties, user_context|
+        user_context[:attributes]['company']['plan'] = 'free'
+        user_context[:attributes]['company']['tags'] << 'b'
+      end
+
+      gb.log_event('Page Viewed')
+
+      expect(gb.attributes['company']).to eq('plan' => 'pro', 'tags' => ['a'])
+    end
+
     it 'has a nil url when none is set' do
       context_options.delete(:url)
 

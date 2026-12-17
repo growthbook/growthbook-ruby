@@ -608,8 +608,25 @@ module Growthbook
       value.inspect
     end
 
+    # A deep copy of the attributes, so a receiver that changes a nested value can't change the
+    # attributes the context targets with, or what the next receiver gets
     def tracking_user_context
-      { attributes: @attributes.dup, url: @url }
+      { attributes: deep_copy(@attributes), url: @url }
+    end
+
+    def deep_copy(value)
+      case value
+      when Hash
+        copy = value.dup
+        copy.each { |key, nested| copy[key] = deep_copy(nested) }
+        copy
+      when Array
+        value.map { |nested| deep_copy(nested) }
+      when String
+        value.dup
+      else
+        value
+      end
     end
 
     # Callbacks are the host app's code, often an analytics client, and a failure there must not
