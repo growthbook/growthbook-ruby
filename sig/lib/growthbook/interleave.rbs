@@ -1,0 +1,105 @@
+module Growthbook
+  # Team-draft interleaving. See Context#interleave.
+  module Interleave
+    FEATURE_PREFIX: String
+
+    type pick = [Integer, Integer, bool]
+
+    # Merges two rankers' lists of item ids
+    def self.team_draft: (Array[String] ids_a, Array[String] ids_b, ?Integer? max_items) { (Integer round) -> Integer } -> Array[pick]
+
+    # Which ranker picks first in a round
+    def self.first_picker: (String seed, String ranking_id, Integer round) -> Integer
+
+    def self.default_item_id: (untyped item) -> String
+
+    def self.format_id: (untyped id) -> String
+
+    def self.scalar_id?: (untyped value) -> bool
+
+    def self.hash_value: (untyped value) -> [String, bool]
+
+    def self.truthy?: (untyped value) -> bool
+
+    def self.rankers: (Hash[String, untyped] interleavings, Hash[String, untyped] features) -> Hash[String, Array[InterleaveRanker]]
+
+    def self.rankers_for_key: (Hash[String, untyped] interleavings, Hash[String, untyped] features, String key) -> Array[InterleaveRanker]
+
+    def self.rankers_of: (String key, untyped definition, Hash[String, untyped] features) -> Array[InterleaveRanker]
+
+    def self.variations_of: (untyped definition) -> Array[Hash[String, untyped]]
+
+    def self.deep_copy: (untyped value) -> untyped
+
+    def self.stringify: (untyped value) -> untyped
+
+    # internal use only
+    class Draft
+      @lists: [Array[String], Array[String]]
+      @max_items: Integer?
+      @picks: Array[pick]
+      @taken: Hash[String, bool]
+      @cursors: Array[Integer]
+
+      def initialize: ([Array[String], Array[String]] lists, Integer? max_items) -> void
+
+      def run: () { (Integer round) -> Integer } -> Array[pick]
+
+      private
+
+      def leftovers: (Integer ranker, Integer? index) -> Array[pick]
+
+      def next_index: (Integer ranker) -> Integer?
+
+      def place: (Integer ranker, Integer index, bool competitive) -> void
+
+      def capped?: (Integer count) -> bool
+    end
+
+    # internal use only
+    class Runner
+      @context: Context
+      @key: String
+      @fallback_config: untyped
+      @ranking_id: String
+      @enabled: bool?
+      @max_items: Integer?
+      @get_item_id: Context::_ItemId?
+      @parallel: bool
+      @get_list: Context::_GetList
+      @variations: Array[Hash[String, untyped]]
+
+      self.@warned_no_consumer: bool?
+
+      def initialize: (Context context, key: String, fallback_config: untyped, ranking_id: String?, enabled: bool?, max_items: Integer?, get_item_id: Context::_ItemId?, parallel: bool, get_list: Context::_GetList) -> void
+
+      def call: () -> InterleaveResult
+
+      def self.warn_no_consumer: () -> void
+
+      private
+
+      def variation_key: (Integer index) -> String?
+
+      def variation_index: (String key) -> Integer?
+
+      def serve: (Integer? index, Symbol reason) -> InterleaveResult
+
+      def not_interleaved: (String? variation, Symbol reason, Array[untyped] items) -> InterleaveResult
+
+      def cap: (Array[untyped] items) -> Array[untyped]
+
+      def list_for: (untyped config) -> Array[untyped]
+
+      def fetch_lists: () -> [[Array[untyped], Array[untyped]], StandardError?]
+
+      def fetch_in_parallel: (untyped control, untyped treatment) -> [[Array[untyped], Array[untyped]], StandardError?]
+
+      def settle: (untyped config) -> ([Array[untyped], nil] | [nil, StandardError])
+
+      def item_id: (untyped item) -> String
+
+      def report: (Hash[String, untyped] exposure) -> void
+    end
+  end
+end

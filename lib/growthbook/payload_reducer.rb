@@ -39,6 +39,9 @@ module Growthbook
       else
         reduced.delete('contextualBandits')
       end
+      # An interleaving needs its `$interleave:` feature, so it goes when the filters dropped that
+      interleavings = @payload['interleavings']
+      reduced['interleavings'] = interleavings.select { |key, _| @added.key?("$interleave:#{key}") } if interleavings.is_a?(Hash)
       used = [@added, experiments, reduced['contextualBandits']]
       # Walking the payload is only needed when there are groups to find
       unless @saved_groups.empty?

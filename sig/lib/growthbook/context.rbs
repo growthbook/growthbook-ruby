@@ -1,6 +1,21 @@
 module Growthbook
   # Context object passed into the GrowthBook constructor.
   class Context
+    # Returns a ranker's list for its config
+    interface _GetList
+      def call: (untyped config) -> untyped
+    end
+
+    # Returns an item's id
+    interface _ItemId
+      def call: (untyped item) -> untyped
+    end
+
+    # Called once per interleaved list with the exposure
+    interface _InterleaveExposureListener
+      def call: (Hash[String, untyped] exposure) -> untyped
+    end
+
     # @return [true, false] Switch to globally disable all experiments. Default true.
     attr_accessor enabled: bool
 
@@ -16,6 +31,9 @@ module Growthbook
     # @return [Growthbook::FeatureUsageCallback?] An object that responds to `on_feature_usage(String, Growthbook::FeatureResult)`
     attr_accessor on_feature_usage: FeatureUsageCallback?
 
+    # @return An object that responds to `on_interleave_exposure(Hash)`, or to `call(Hash)`
+    attr_accessor on_interleave_exposure: (InterleaveExposureCallback | _InterleaveExposureListener)?
+
     # @return [Hash] Map of user attributes that are used to assign variations
     attr_reader attributes: Hash[untyped, untyped]
 
@@ -30,6 +48,9 @@ module Growthbook
     attr_reader forced_features: Hash[String | Symbol, untyped]
 
     attr_reader saved_groups: Hash[String, untyped]
+
+    # Interleaving experiment definitions, keyed by experiment key
+    attr_reader interleavings: Hash[String, untyped]
 
     # The remote saved groups the user is in, resolved by the app. nil means unresolved.
     attr_reader remote_group_ids: Array[String]?
@@ -56,6 +77,8 @@ module Growthbook
 
     def saved_groups=: (Hash[String, untyped]? saved_groups) -> Hash[String, untyped]
 
+    def interleavings=: (Hash[untyped, untyped]? interleavings) -> void
+
     # Looks up the user's remote saved groups with resolver and sets them as remote_group_ids
     def add_remote_saved_groups: (RemoteSavedGroups::_Resolver resolver) -> Context
 
@@ -72,6 +95,15 @@ module Growthbook
     def off?: (String | Symbol key) -> bool
 
     def feature_value: (String | Symbol key, ?untyped? fallback) -> untyped
+
+    # Merges an interleaving experiment's two rankers' lists with team-draft interleaving
+    def interleave: (key: String | Symbol, fallback_config: untyped, ?ranking_id: String?, ?enabled: bool?, ?max_items: Integer?, ?get_item_id: _ItemId?, ?parallel: bool) { (untyped config) -> untyped } -> InterleaveResult
+
+    # The rankers of every interleaving experiment in the payload
+    def interleave_rankers: () -> Hash[String, Array[InterleaveRanker]]
+
+    # The rankers of one interleaving experiment
+    def interleave_rankers_for_key: (String | Symbol key) -> Array[InterleaveRanker]
 
 
 
@@ -111,6 +143,8 @@ module Growthbook
     def filtered_out?: ((Array[{ 'attribute' => String?, 'seed' => String?, 'hashVersion' => Integer, 'ranges' => Array[[Float, Float]] }]) filters) -> bool
 
     def decrypted_features_from_options: (Hash[Symbol, untyped] options) -> Hash[String, untyped]?
+
+    def decrypted_interleavings: (untyped encrypted, untyped decryption_key) -> Hash[String, untyped]?
 
     def track_feature_usage: (String, FeatureResult) -> void
   end

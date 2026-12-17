@@ -23,7 +23,7 @@ module Growthbook
   # same as the full payload for anyone who agrees with the known attributes.
   #
   # @param payload [Hash] A decrypted features payload, as returned by the SDK API
-  #   (features, experiments, savedGroups, contextualBandits)
+  #   (features, experiments, savedGroups, contextualBandits, interleavings)
   # @param attributes [Hash] The attributes known for the user
   # @param include [Hash] Keep only features and experiments that match every filter:
   #   `projects`, `tags` (arrays, any one value is enough) and `customFields` (a hash of field to array of values)
@@ -58,6 +58,10 @@ require 'growthbook/feature_repository'
 require 'growthbook/feature_result'
 require 'growthbook/feature_rule'
 require 'growthbook/fnv'
+require 'growthbook/interleave'
+require 'growthbook/interleave_exposure_callback'
+require 'growthbook/interleave_ranker'
+require 'growthbook/interleave_result'
 require 'growthbook/inline_experiment'
 require 'growthbook/inline_experiment_result'
 require 'growthbook/payload_reducer'

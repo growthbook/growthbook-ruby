@@ -1,0 +1,5 @@
+module Growthbook
+  class InterleaveExposureCallback
+    def on_interleave_exposure: (Hash[String, untyped] _exposure) -> void
+  end
+end
