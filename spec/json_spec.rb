@@ -4,7 +4,9 @@ require 'spec_helper'
 require 'growthbook'
 require 'json'
 
-file = File.read(File.join(File.dirname(__FILE__), 'cases.json'))
+# Read as UTF-8 whatever the locale: cases.json has non-ASCII strings, which newer json gems
+# reject when File.read returns them in another encoding (e.g. with LANG unset)
+file = File.read(File.join(File.dirname(__FILE__), 'cases.json'), encoding: 'UTF-8')
 test_cases = JSON.parse(file)
 
 def round_array(arr)

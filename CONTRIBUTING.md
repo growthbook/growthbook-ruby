@@ -4,7 +4,13 @@ We welcome all contributions!
 
 ## Requirements
 
--   Ruby version 3.1.1+
+-   Ruby version 3.2+ for development (CI runs against 3.2, 3.3 and 3.4)
+
+The gem itself still supports Ruby 2.5. CI tests it with `gemfiles/ruby25.gemfile`, which
+installs only the test dependencies. To run the suite on 2.5 locally:
+
+    BUNDLE_GEMFILE=gemfiles/ruby25.gemfile bundle install
+    BUNDLE_GEMFILE=gemfiles/ruby25.gemfile bundle exec rspec
 
 ## Rake tasks
 
@@ -41,12 +47,9 @@ If you use Visual Studio Code, you can use the extension [ruby-rubocop](https://
 ## Type checking
 
 The project uses RBS for type definitions and Steep for type checking.
+Both are managed as development dependencies (see the gemspec), so run:
 
-RBS comes preinstalled with Ruby version 3+.
-
-Install the required gem:
-
-    gem install steep -v 1.6.0
+    bundle exec steep check
 
 You may find the following tools helpful:
 

@@ -1,0 +1,11 @@
+# frozen_string_literal: true
+
+# Ruby 2.5 test job (see .github/workflows/ci.yml). The gem still supports Ruby 2.5, but the
+# development toolchain in ../Gemfile needs Ruby 3.2+, so this installs only the gemspec and
+# its test dependencies.
+#
+# There is deliberately no lockfile: on Ruby 2.5, Bundler picks the newest versions that still
+# support it, and a committed lockfile would go stale whenever release-please bumps the version.
+source 'https://rubygems.org'
+
+gemspec path: '..'
