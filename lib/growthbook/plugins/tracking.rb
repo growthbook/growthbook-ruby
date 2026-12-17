@@ -135,15 +135,17 @@ module Growthbook
         client_key = context.client_key.to_s
         raise ArgumentError, 'client_key must be specified to use event logging' if client_key.empty?
 
+        # A subscription rather than context.event_logger: that slot is the app's, and taking it
+        # replaced the app's logger, or got replaced by it. Equal subscribers are added once, so
+        # passing the plugin twice doesn't send each event twice.
+        #
         # Unlike TS, nothing is sent on Context#destroy: with a context per request that would
         # send a request per request. The queue is shared, so the batch goes out on schedule.
-        context.event_logger = lambda do |event_name, properties, user_context|
-          track(client_key, event_name, properties, user_context)
-        end
+        context._subscribe_events(Subscriber.new(self, client_key))
         nil
       end
 
-      # Filter, dedupe and queue one event. Called by the event logger of each context.
+      # Filter, dedupe and queue one event. Called by each context the plugin is subscribed to.
       def track(client_key, event_name, properties, user_context)
         # @type var data: event_data
         data = {
@@ -368,6 +370,32 @@ module Growthbook
         http.finish if http&.started?
       rescue IOError, SystemCallError
         nil
+      end
+    end
+
+    class Tracking
+      # @private Forwards a context's events to Tracking#track with the context's client key.
+      # Two subscribers for the same plugin and key are ==, so the context keeps only one.
+      class Subscriber
+        attr_reader :plugin, :client_key
+
+        def initialize(plugin, client_key)
+          @plugin = plugin
+          @client_key = client_key
+        end
+
+        def call(event_name, properties, user_context)
+          plugin.track(client_key, event_name, properties, user_context)
+        end
+
+        def ==(other)
+          other.is_a?(Subscriber) && other.plugin.equal?(plugin) && other.client_key == client_key
+        end
+        alias eql? ==
+
+        def hash
+          [Subscriber, plugin.object_id, client_key].hash
+        end
       end
     end
   end

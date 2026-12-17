@@ -71,6 +71,9 @@ Events are queued and sent in batches from a background thread over one kept-ali
 deduplicated across contexts, and flushed at exit. The plugin is thread-safe and fork-safe. Don't
 create a new plugin per context: each one has its own queue and thread.
 
+The plugin doesn't use `event_logger`, so it works alongside your own: both receive every event
+until the context is destroyed. After `destroy`, events reach only your `event_logger`.
+
 | Option | Default | |
 | --- | --- | --- |
 | `ingestor_host` | `https://us-east-1.gb-ingest.com` | Where events are sent |

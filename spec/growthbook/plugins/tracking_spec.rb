@@ -129,6 +129,42 @@ describe Growthbook::Plugins::Tracking do
     )
   end
 
+  describe 'with an event logger of the app' do
+    let(:logged) { [] }
+    let(:event_logger) { ->(name, _properties, _user_context) { logged << name } }
+
+    it 'leaves an event_logger passed with the plugin in place' do
+      gb = context(event_logger: event_logger)
+      gb.on?('flag')
+      gb.log_event('Checkout Started')
+
+      expect(logged).to eq(['Feature Evaluated', 'Checkout Started'])
+      expect(sent_events.map { |event| event['event_name'] }).to eq(['Feature Evaluated', 'Checkout Started'])
+    end
+
+    it 'sends the event as it was before the event logger changes nested values' do
+      gb = context(event_logger: ->(_name, properties, _user_context) { properties['cart']['total'] = 0 })
+      gb.log_event('Checkout Started', { 'cart' => { 'total' => 10 } })
+
+      expect(sent_events.first['properties_json']).to eq('cart' => { 'total' => 10 })
+    end
+
+    it 'keeps sending events when the app sets event_logger later' do
+      gb = context
+      gb.event_logger = event_logger
+      gb.log_event('Checkout Started')
+
+      expect(logged).to eq(['Checkout Started'])
+      expect(sent_events.map { |event| event['event_name'] }).to eq(['Checkout Started'])
+    end
+  end
+
+  it 'sends each event once when the plugin is passed twice' do
+    context(plugins: [tracker, tracker]).log_event('Checkout Started')
+
+    expect(sent_events.length).to eq(1)
+  end
+
   describe 'deduplication' do
     it 'skips the same event for the same user across contexts' do
       context.on?('flag')

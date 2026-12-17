@@ -58,6 +58,22 @@ module Growthbook
 
       def call: (Context context) -> nil
 
+      # Forwards a context's events to #track
+      class Subscriber
+        attr_reader plugin: Tracking
+        attr_reader client_key: String
+
+        def initialize: (Tracking plugin, String client_key) -> void
+
+        def call: (String event_name, Hash[untyped, untyped] properties, Context::tracking_user_context user_context) -> nil
+
+        def ==: (untyped other) -> bool
+
+        alias eql? ==
+
+        def hash: () -> Integer
+      end
+
       def track: (String client_key, String event_name, Hash[untyped, untyped]? properties, Context::tracking_user_context user_context) -> nil
 
       def flush: () -> nil
