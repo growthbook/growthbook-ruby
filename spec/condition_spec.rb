@@ -90,6 +90,19 @@ describe 'conditions' do
       expect(Growthbook::Conditions.eval_condition({ 'a' => [1] }, { 'a' => { '$inGroup' => 'nums' } }, groups)).to be(true)
       expect(Growthbook::Conditions.eval_condition({ 'a' => 2.0 }, { 'a' => { '$notInGroup' => 'nums' } }, groups)).to be(false)
     end
+
+    it 'treats BigDecimal and Rational attributes as numbers' do
+      [BigDecimal('150.5'), Rational(301, 2)].each do |value|
+        expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$gt' => 100 } })).to be(true)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$lte' => 150.5 } })).to be(true)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => 150.5 })).to be(true)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$eq' => 150.5 } })).to be(true)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$ne' => 150.5 } })).to be(false)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$type' => 'number' } })).to be(true)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => [value] }, { 'a' => [150.5] })).to be(true)
+        expect(Growthbook::Conditions.eval_condition({ 'a' => value }, { 'a' => { '$in' => [150.5] } })).to be(true)
+      end
+    end
   end
 
   context 'with a path through an array' do
