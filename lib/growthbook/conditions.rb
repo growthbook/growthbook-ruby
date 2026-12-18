@@ -264,6 +264,9 @@ module Growthbook
       parts.each do |value|
         if current.is_a?(Hash) && current.key?(value)
           current = current[value]
+        elsif current.is_a?(Hash) && current.key?(value.to_sym)
+          # Context only stringifies top-level keys, so nested ones can be Symbols
+          current = current[value.to_sym]
         elsif current.is_a?(Array) && value.match?(/\A(0|[1-9][0-9]*)\z/) && value.to_i < current.length
           # Like JS, a segment can index into an array ("tags.0")
           current = current[value.to_i]

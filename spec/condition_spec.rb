@@ -139,4 +139,20 @@ describe 'conditions' do
       expect(Growthbook::Conditions.eval_condition({ 'plans' => %i[free pro] }, { 'plans' => { '$in' => ['pro'] } })).to be(true)
     end
   end
+
+  context 'with Symbol keys in a nested attribute' do
+    let(:attributes) { { 'company' => { plan: 'pro', seats: [{ role: 'admin' }] } } }
+
+    it 'resolves dot paths like String keys' do
+      expect(Growthbook::Conditions.eval_condition(attributes, { 'company.plan' => 'pro' })).to be(true)
+      expect(Growthbook::Conditions.eval_condition(attributes, { 'company.plan' => { '$exists' => true } })).to be(true)
+      expect(Growthbook::Conditions.eval_condition(attributes, { 'company.seats.0.role' => 'admin' })).to be(true)
+      expect(Growthbook::Conditions.eval_condition(attributes, { 'company.seats' => { '$elemMatch' => { 'role' => 'admin' } } })).to be(true)
+    end
+
+    it 'prefers the String key when both are set' do
+      both = { 'company' => { 'plan' => 'free', plan: 'pro' } }
+      expect(Growthbook::Conditions.eval_condition(both, { 'company.plan' => 'free' })).to be(true)
+    end
+  end
 end
