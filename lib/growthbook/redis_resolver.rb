@@ -67,7 +67,7 @@ module Growthbook
       (value.is_a?(Array) ? value : [value]).each_with_object([]) do |v, out|
         if v.is_a?(String)
           out << v
-        elsif (v.is_a?(Integer) || v.is_a?(Float)) && v.to_f.finite?
+        elsif Growthbook::Conditions.number?(v) && v.to_f.finite?
           out << Growthbook::Util.js_number_to_s(v)
         end
       end
