@@ -393,6 +393,21 @@ describe Growthbook::Context do
       expect(bucket.call(1.5)).to eq(bucket.call('1.5'))
     end
 
+    it 'hashes BigDecimal and Rational values like the same number' do
+      experiment = Growthbook::InlineExperiment.new(key: 'k', variations: [0, 1])
+      { BigDecimal('123') => 123, BigDecimal('1.5') => 1.5, Rational(3, 2) => 1.5 }.each do |value, number|
+        expected = described_class.new(attributes: { 'id' => number }).run(experiment)
+        result = described_class.new(attributes: { 'id' => value }).run(experiment)
+        expect([result.hash_used?, result.bucket]).to eq([true, expected.bucket])
+      end
+    end
+
+    it 'keys sticky bucket assignments on a BigDecimal value like the same number' do
+      service = Growthbook::InMemoryStickyBucketService.new
+      described_class.new(attributes: { 'id' => BigDecimal('123') }, sticky_bucket_service: service).run(experiment)
+      expect(service.get_assignments('id', '123')).not_to be_nil
+    end
+
     it 'filters out users without a hash value' do
       experiment = Growthbook::InlineExperiment.new(
         key: 'k', variations: [0, 1], filters: [{ 'attribute' => 'company', 'seed' => 's', 'ranges' => [[0, 1]] }]

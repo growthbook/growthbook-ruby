@@ -254,6 +254,12 @@ RSpec.describe 'remote saved groups' do
       expect(client.keys).to eq(%w[gb:member:account_id:a1 gb:member:account_id:a2])
     end
 
+    it 'looks up BigDecimal and Rational values like the same number' do
+      client = redis.new
+      described_class.new(client).call({ 'account_id' => [BigDecimal('123'), Rational(3, 2)] }, [groups[0]])
+      expect(client.keys).to eq(%w[gb:member:account_id:123 gb:member:account_id:1.5])
+    end
+
     it 'opens no pipeline when there is nothing to look up' do
       client = pipelined_redis.new
       expect(described_class.new(client).call({}, groups)).to eq([])

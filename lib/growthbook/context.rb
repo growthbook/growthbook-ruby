@@ -540,7 +540,7 @@ module Growthbook
 
     def hashable?(value)
       return value != '' if value.is_a?(String)
-      return value != 0 && value.to_f.finite? if value.is_a?(Integer) || value.is_a?(Float)
+      return value != 0 && value.to_f.finite? if Growthbook::Conditions.number?(value)
 
       false
     end
@@ -548,7 +548,7 @@ module Growthbook
     # Formats a hash value like JS String(): 1.0 as "1"
     def hash_string(value)
       return value if value.is_a?(String)
-      return Growthbook::Util.js_number_to_s(value) if value.is_a?(Integer) || value.is_a?(Float)
+      return Growthbook::Util.js_number_to_s(value) if Growthbook::Conditions.number?(value)
 
       ''
     end
