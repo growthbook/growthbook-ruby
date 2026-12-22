@@ -653,7 +653,7 @@ module Growthbook
 
       attr, hash_value = get_hash_attribute(attr, nil)
       key = "#{attr}||#{hash_string(hash_value)}"
-      merged = @sticky_bucket_assignment_docs[key]['assignments'] if @sticky_bucket_assignment_docs.key?(key)
+      merged = @sticky_bucket_assignment_docs[key]['assignments'].dup if @sticky_bucket_assignment_docs.key?(key)
 
       if fallback
         _, hash_value = get_hash_attribute(fallback, nil)
