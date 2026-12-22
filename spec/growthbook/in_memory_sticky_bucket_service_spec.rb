@@ -74,4 +74,27 @@ describe Growthbook::InMemoryStickyBucketService do
       }
     )
   end
+
+  it 'does not copy fallback attribute assignments into the hash attribute document' do
+    service = described_class.new
+    service.save_assignments(
+      'attributeName' => 'id', 'attributeValue' => 'u1', 'assignments' => { 'other__0' => '1' }
+    )
+    service.save_assignments(
+      'attributeName' => 'deviceId', 'attributeValue' => 'd1', 'assignments' => { 'shared__0' => '1' }
+    )
+    gb = Growthbook::Context.new(
+      sticky_bucket_service: service,
+      sticky_bucket_identifier_attributes: %w[id deviceId],
+      attributes: { 'id' => 'u1', 'deviceId' => 'd1' }
+    )
+
+    result = gb.run(
+      Growthbook::InlineExperiment.new(key: 'exp', variations: [0, 1], fallback_attribute: 'deviceId')
+    )
+
+    expect(service.get_assignments('id', 'u1')['assignments']).to eq(
+      'other__0' => '1', 'exp__0' => result.key.to_s
+    )
+  end
 end
